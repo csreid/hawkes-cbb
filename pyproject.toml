@@ -1,0 +1,55 @@
+[project]
+name = "hawkes-cbb"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Cameron Reid", email = "csreid.cr@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.1",
+    "marimo>=0.25.2",
+    "numpy>=2.5.4",
+    "polars>=2.1.0",
+    "pyarrow>=26.0.0",
+    "scipy>=1.18.1",
+]
+
+[project.scripts]
+hawkes-cbb = "hawkes_cbb:main"
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.3",
+    "scipy-stubs>=1.18.1.1",
+]
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.format]
+indent-style = "tab"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF", "PL", "PT", "ANN", "N"]
+ignore = ["W191", "PLR2004"]  # W191: tabs are intentional
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+plugins = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# marimo notebooks: generated cell signatures, imports inside cells
+"explore*.py" = ["ANN", "PLC0415", "PLR1711", "I001"]

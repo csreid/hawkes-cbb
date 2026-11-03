@@ -43,31 +43,13 @@ Additionally, there are some significant gaps in the play-by-play handling at th
 
 This exploration of the data has also revealed that there are multiple levels of self-excitation and -inhibition. To be specific, most of the structure seems to be dominated by possession changes, and it's possible that momentum shows up at a different timescale in the residuals left from that structure. My immediate next step is to try to fit the model jointly for multiple timescales, though the details of that are fuzzy for now.
 
+## Code
+
+The code for this project can be found at https://github.com/csreid/hawkes-cbb
+
 ## References
 
 ::: {#refs}
 :::
 
 ---
-
-<!--
-OLD CONTENT (kept for reference; too verbose)
-
-# Current Progress
-
-The data source has been identified, and I'm working with three seasons of data (2023-20250). The Hawke's model has been implemented. After implementation, some issues were discovered that require iteration on the base model.
-
-Primarily, a linear Hawke's process is insufficient to model the game data. To see this, consider a simple Hawke's model of one team's scoring plays:
-
-$$
-\lambda(t) = \mu(t) + \sum_{\alpha_{i,j}} \cdot \beta \operatorname{exp}(-\beta\cdot (t - t_k))
-$$
-
-and the likelihood of points $t$ under this model:
-
-$$
-L(t) = \sum \log \lambda(t_k) - \int \lambda \text{dt}
-$$
-
-Further consider that immediately upon scoring, the rate of scoring for the team we're modeling drops sharply due to the change of possession. Thus, our intensity $\alpha$ needs to be negative. Notice that with negative $\alpha$, the sum in $\lambda$ can be negative, which allows $-\int \lambda \text{dt}$ to become unboundedly large.
--->

@@ -1,0 +1,10 @@
+.reveal { font-size: 30px; }
+.reveal h1.title { font-size: 1.9em; text-transform: none; }
+.reveal h2 { font-size: 1.45em; text-transform: none; margin-bottom: 0.5em; }
+.reveal table { font-size: 0.85em; }
+.reveal .katex-display, .reveal mjx-container[display="true"] { font-size: 0.9em; }
+.reveal section img { margin: 0.3em 0; border: none; box-shadow: none; }
+.reveal .subtitle { font-size: 1.05em; color: #555; }
+
+/* video cold open: no title, just the clip */
+#cold-open h2:empty { display: none; }

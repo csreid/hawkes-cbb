@@ -22,13 +22,14 @@ their order.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import polars as pl
 
 from hawkes_cbb.data import scan_pbp
 from hawkes_cbb.preprocess import (
 	TRIP_WINDOW_SECONDS,
+	_empty_timeouts,
 	_period_length,
 	_with_second,
 	collapse_free_throws,
@@ -64,10 +65,12 @@ class PlayData:
 	"""``games`` as in :class:`~hawkes_cbb.preprocess.Dataset`; ``plays`` has
 	``game_id, season, type, points, period, t, margin, play`` sorted by
 	``(game_id, t)``. ``margin`` is home minus away just before the play and
-	``points`` is nonzero only for scores."""
+	``points`` is nonzero only for scores. ``timeouts`` is as in
+	:class:`~hawkes_cbb.preprocess.Dataset` and may be empty."""
 
 	games: pl.DataFrame
 	plays: pl.DataFrame
+	timeouts: pl.DataFrame = field(default_factory=_empty_timeouts)
 
 
 def build_plays(

@@ -7,11 +7,26 @@ Target intensity (a scoring type ``i``; the model factorises over targets):
 
 ``j`` runs over the chosen source types (any subset of the 16 play types in
 :mod:`hawkes_cbb.plays`) and ``mu_i`` is the baseline of
-:mod:`hawkes_cbb.baseline`. There is a single timescale: possession structure
-(who has the ball, how it changed hands) enters through the *types* of the
-plays, not through extra kernels. Intensity is smooth between plays, so with
-pieces cut at every play the integral is exact (see
-:func:`hawkes_cbb.hawkes.kernel_integral`).
+:mod:`hawkes_cbb.baseline`. This fast timescale carries possession structure
+(who has the ball, how it changed hands) through the *types* of the plays.
+Intensity is smooth between plays, so with pieces cut at every play its
+integral is exact (see :func:`hawkes_cbb.hawkes.kernel_integral`).
+
+Optional slow timescales add momentum terms on top of that structure:
+
+    + sum_k sum_{j in slow sources} gamma_ijk * R_jk(t)
+    R_jk(t) = sum_{t_n of type j, t_n < t} exp(-beta_k (tau(t) - tau(t_n)))
+
+usually with the slow sources just the two score types, so ``gamma`` for a
+side's own scores is the momentum quantity, measured *after* the fast kernel
+has absorbed possession effects. As in :mod:`hawkes_cbb.hawkes`, slow terms
+decay on the decay clock ``tau`` (which jumps at timeouts and between periods
+when ``gaps`` is given) and are frozen at each piece's midpoint, with pieces
+cut at breaks and to at most ``max_piece`` seconds. The fast term stays on the
+game clock and exact. The model stays convex in ``(theta, alpha, gamma)``.
+
+Parameters are laid out ``[theta, alpha (fast, per source), gamma (slow,
+k * n_slow_sources + c)]``.
 """
 
 from __future__ import annotations
@@ -36,8 +51,15 @@ from hawkes_cbb.baseline import (
 	split_games,
 )
 from hawkes_cbb.diagnostics import intervals_from_pieces
-from hawkes_cbb.hawkes import kernel_integral
-from hawkes_cbb.plays import N_TYPES, SCORE, PlayData
+from hawkes_cbb.hawkes import (
+	MAX_PIECE_SECONDS,
+	BreakIndex,
+	ClockGaps,
+	build_breaks,
+	kernel_integral,
+	split_pieces,
+)
+from hawkes_cbb.plays import N_TYPES, SCORE, PlayData, type_name
 from hawkes_cbb.preprocess import REGULATION_SECONDS
 
 N_THETA = N_BINS + 2
@@ -46,11 +68,14 @@ SCORE_TYPES = (2 * SCORE, 2 * SCORE + 1)  # home, away
 
 @dataclass(frozen=True)
 class Shared:
-	"""Features shared by all targets, for a fixed ``beta`` and source set."""
+	"""Features shared by all targets, for fixed timescales and source sets."""
 
 	beta: float
 	sources: tuple[int, ...]
+	slow_betas: tuple[float, ...]
+	slow_sources: tuple[int, ...]
 	n_games: int
+	game_ids: IntArray  # game_id of each game index (sorted)
 	ev_type: IntArray
 	ev_game: IntArray
 	ev_t: FloatArray
@@ -62,6 +87,8 @@ class Shared:
 	seg_margin: FloatArray
 	seg_u: FloatArray  # exp(-beta * length)
 	seg_s: FloatArray  # (n_pieces, n_sources): excitation at piece start
+	ev_r: FloatArray  # (n_plays, K * n_slow): slow excitation just before plays
+	seg_r: FloatArray  # (n_pieces, K * n_slow): slow excitation at piece midpoint
 
 
 @dataclass(frozen=True)
@@ -73,13 +100,19 @@ class Target:
 	ev_bin: IntArray
 	ev_lead: FloatArray
 	ev_s: FloatArray
+	ev_r: FloatArray
 	ev_t: FloatArray
 	ev_game: IntArray
 	seg_lead: FloatArray
 
 	@property
-	def n_alpha(self) -> int:
+	def n_fast(self) -> int:
 		return len(self.shared.sources)
+
+	@property
+	def n_alpha(self) -> int:
+		"""All excitation parameters, fast then slow."""
+		return self.n_fast + int(self.shared.ev_r.shape[1])
 
 	@property
 	def n_games(self) -> int:
@@ -120,24 +153,64 @@ def _excitation_before(
 	return out
 
 
-def shared_data(
+def _source_cols(sources: Sequence[int]) -> IntArray:
+	cols = np.full(N_TYPES, -1, dtype=np.int64)
+	for k, j in enumerate(sources):
+		cols[j] = k
+	return cols
+
+
+def _at_pieces(  # noqa: PLR0913, PLR0917
+	s_ev: FloatArray,
+	cols: IntArray,
+	type_: IntArray,
+	t_ev: FloatArray,
+	prev: IntArray,
+	start: FloatArray,
+	beta: float,
+) -> FloatArray:
+	"""Excitation at each piece start from the play that began it (on one clock)."""
+	has = prev >= 0
+	p = np.where(has, prev, 0)
+	base = s_ev[p].copy()
+	col = cols[type_[p]]
+	hit = has & (col >= 0)
+	base[np.flatnonzero(hit), col[hit]] += 1.0
+	decay = np.exp(-beta * (start - t_ev[p]))
+	return np.asarray(np.where(has[:, None], base * decay[:, None], 0.0))
+
+
+def shared_data(  # noqa: PLR0913
 	data: PlayData,
 	beta: float,
 	sources: Sequence[int],
 	game_ids: pl.Series | None = None,
+	*,
+	slow_betas: Sequence[float] = (),
+	slow_sources: Sequence[int] = SCORE_TYPES,
+	gaps: ClockGaps | None = None,
+	max_piece: float = MAX_PIECE_SECONDS,
 ) -> Shared:
-	games, plays = data.games, data.plays
+	"""Features for every target.
+
+	``beta`` is the fast, exact timescale over ``sources``; ``slow_betas`` are
+	extra timescales over ``slow_sources``. ``gaps`` puts the slow terms on the
+	decay clock (``gaps.apply_to_fast`` is not supported here); with no slow
+	timescales the pieces are exactly the single-timescale ones.
+	"""
+	if gaps is not None and gaps.apply_to_fast:
+		msg = "multitype keeps the fast timescale on the game clock"
+		raise ValueError(msg)
+	games, plays, stops = data.games, data.plays, data.timeouts
 	if game_ids is not None:
-		games = games.filter(pl.col("game_id").is_in(game_ids.implode()))
-		plays = plays.filter(pl.col("game_id").is_in(game_ids.implode()))
+		keep = pl.col("game_id").is_in(game_ids.implode())
+		games, plays, stops = games.filter(keep), plays.filter(keep), stops.filter(keep)
 	plays = plays.sort("game_id", "t")
 	rank = np.sort(games["game_id"].to_numpy())
 	game = np.searchsorted(rank, plays["game_id"].to_numpy())
 	t = plays["t"].to_numpy().astype(np.float64)
 	type_ = plays["type"].to_numpy().astype(np.int64)
-	cols = np.full(N_TYPES, -1, dtype=np.int64)
-	for k, j in enumerate(sources):
-		cols[j] = k
+	cols = _source_cols(sources)
 	s_ev = _excitation_before(game, t, type_, cols, beta)
 
 	# Pieces cut at every play (the margin only moves at scores, whose points
@@ -155,21 +228,39 @@ def shared_data(
 			.alias("side"),
 		),
 	)
+	slow_t = tuple(float(b) for b in slow_betas)
+	index: BreakIndex | None = None
+	if slow_t:
+		if gaps is not None:
+			index = BreakIndex.build(games, build_breaks(games, stops, gaps))
+			pieces = index.cut(pieces)
+		pieces = split_pieces(pieces, max_piece)
 	prev = pieces["prev"].to_numpy().astype(np.int64)
-	has = prev >= 0
-	p = np.where(has, prev, 0)
-	base = s_ev[p].copy()
-	col = cols[type_[p]]
-	hit = has & (col >= 0)
-	base[np.flatnonzero(hit), col[hit]] += 1.0
-	start = pieces["start"].to_numpy()
-	decay = np.exp(-beta * (start - t[p]))
-	seg_s = np.where(has[:, None], base * decay[:, None], 0.0)
+	start = pieces["start"].to_numpy().astype(np.float64)
 	length = pieces["length"].to_numpy().astype(np.float64)
+	seg_s = _at_pieces(s_ev, cols, type_, t, prev, start, beta)
+
+	# Slow timescales, on the decay clock.
+	tau_ev, tau_start = t, start
+	if index is not None:
+		gid = plays["game_id"].to_numpy().astype(np.int64)
+		tau_ev = t + index.gap_through(gid, t)
+		pg = pieces["game_id"].to_numpy().astype(np.int64)
+		tau_start = start + index.gap_through(pg, start)
+	slow_cols = _source_cols(slow_sources)
+	ev_r, seg_r = [np.zeros((len(t), 0))], [np.zeros((len(start), 0))]
+	for b in slow_t:
+		r_ev = _excitation_before(game, tau_ev, type_, slow_cols, b)
+		r_seg = _at_pieces(r_ev, slow_cols, type_, tau_ev, prev, tau_start, b)
+		ev_r.append(r_ev)
+		seg_r.append(r_seg * np.exp(-b * length / 2)[:, None])
 	return Shared(
 		beta=beta,
 		sources=tuple(sources),
+		slow_betas=slow_t,
+		slow_sources=tuple(slow_sources),
 		n_games=games.height,
+		game_ids=rank.astype(np.int64),
 		ev_type=type_,
 		ev_game=game,
 		ev_t=t,
@@ -181,6 +272,8 @@ def shared_data(
 		seg_margin=pieces["margin"].to_numpy().astype(np.float64),
 		seg_u=np.exp(-beta * length),
 		seg_s=seg_s,
+		ev_r=np.concatenate(ev_r, axis=1),
+		seg_r=np.concatenate(seg_r, axis=1),
 	)
 
 
@@ -194,6 +287,7 @@ def target(shared: Shared, type_: int) -> Target:
 		ev_bin=_bins(t),
 		ev_lead=_scaled_lead(shared.ev_margin[mine], side),
 		ev_s=shared.ev_s[mine],
+		ev_r=shared.ev_r[mine],
 		ev_t=t,
 		ev_game=shared.ev_game[mine],
 		seg_lead=_scaled_lead(shared.seg_margin, side),
@@ -206,13 +300,26 @@ def _bins(t: FloatArray) -> IntArray:
 	return np.where(t >= REGULATION_SECONDS, N_REG_BINS, reg).astype(np.int64)
 
 
-def compensator(x: FloatArray, d: Target) -> tuple[FloatArray, FloatArray, FloatArray]:
-	"""Log-intensity at the target's plays; per-piece integral and its c-derivative."""
-	theta, alpha = x[:N_THETA], x[N_THETA:]
+Offset = tuple[FloatArray, FloatArray]  # extra log-rate at (target plays, pieces)
+
+
+def compensator(
+	x: FloatArray, d: Target, offset: Offset | None = None
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+	"""Log-intensity at the target's plays; per-piece integral and its c-derivative.
+
+	``offset`` adds a fixed log-rate (e.g. team ratings) at plays and pieces.
+	"""
+	n_f = N_THETA + d.n_fast
+	theta, alpha, gamma = x[:N_THETA], x[N_THETA:n_f], x[n_f:]
 	sh = d.shared
 	with np.errstate(over="ignore", invalid="ignore"):
 		eta = _log_rate(theta, "time+margin", d.ev_bin, d.ev_lead) + d.ev_s @ alpha
+		eta = eta + d.ev_r @ gamma
 		a = _log_rate(theta, "time+margin", sh.seg_bin, d.seg_lead)
+		a = a + sh.seg_r @ gamma  # slow terms, frozen per piece
+		if offset is not None:
+			eta, a = eta + offset[0], a + offset[1]
 		f, df = kernel_integral(sh.seg_s @ alpha, sh.seg_u)
 		scale = np.exp(a) / sh.beta
 	return eta, scale * f, scale * df
@@ -220,17 +327,28 @@ def compensator(x: FloatArray, d: Target) -> tuple[FloatArray, FloatArray, Float
 
 def nll(x: FloatArray, d: Target) -> tuple[float, FloatArray]:
 	"""Negative log-likelihood per game and its gradient."""
+	value, grad, _ = nll_parts(x, d)
+	return value, grad
+
+
+def nll_parts(
+	x: FloatArray, d: Target, offset: Offset | None = None
+) -> tuple[float, FloatArray, FloatArray]:
+	"""Per-game NLL, its gradient in ``x``, and the per-piece integrals (not
+	scaled per game), which give the gradient in any offset parameters."""
 	sh = d.shared
-	eta, integral, d_dc = compensator(x, d)
+	eta, integral, d_dc = compensator(x, d, offset)
 	grad = np.zeros_like(x)
 	grad[:N_BINS] = np.bincount(
 		sh.seg_bin, weights=integral, minlength=N_BINS
 	) - np.bincount(d.ev_bin, minlength=N_BINS)
 	grad[N_BINS] = (integral * d.seg_lead).sum() - d.ev_lead.sum()
 	grad[N_BINS + 1] = (integral * d.seg_lead**2).sum() - (d.ev_lead**2).sum()
-	grad[N_THETA:] = d_dc @ sh.seg_s - d.ev_s.sum(axis=0)
+	n_f = N_THETA + d.n_fast
+	grad[N_THETA:n_f] = d_dc @ sh.seg_s - d.ev_s.sum(axis=0)
+	grad[n_f:] = integral @ sh.seg_r - d.ev_r.sum(axis=0)
 	value = -eta.sum() + integral.sum()
-	return float(value) / d.n_games, grad / d.n_games
+	return float(value) / d.n_games, grad / d.n_games, integral
 
 
 def start_point(d: Target) -> FloatArray:
@@ -287,3 +405,60 @@ def evaluate_sources(
 		)
 		taus[name] = np.concatenate(tau)
 	return pl.DataFrame(rows), taus
+
+
+def evaluate_slow(  # noqa: PLR0913
+	data: PlayData,
+	beta: float,
+	slow_sets: Sequence[Sequence[float]],
+	*,
+	sources: Sequence[int] = tuple(range(N_TYPES)),
+	slow_sources: Sequence[int] = SCORE_TYPES,
+	gaps: ClockGaps | None = None,
+	test_frac: float = 0.2,
+	seed: int = 0,
+) -> pl.DataFrame:
+	"""Fit the fast model plus each set of slow timescales on one split.
+
+	One row per (slow set, slow timescale, target, slow source) with the slow
+	coefficient ``gamma``; ``test_ll`` (both targets, per game) repeats across
+	a set's rows. An empty slow set gives the fast-only reference (one row,
+	null ``slow_beta``).
+	"""
+	train_ids, test_ids = split_games(data.games["game_id"], test_frac, seed)
+	rows: list[dict[str, float | str | None]] = []
+	for slow in slow_sets:
+		tr, te = (
+			shared_data(
+				data,
+				beta,
+				sources,
+				ids,
+				slow_betas=slow,
+				slow_sources=slow_sources,
+				gaps=gaps,
+			)
+			for ids in (train_ids, test_ids)
+		)
+		ll, xs = 0.0, {}
+		for ty in SCORE_TYPES:
+			xs[ty] = fit(target(tr, ty))
+			ll -= nll(xs[ty], target(te, ty))[0]
+		name = "+".join(str(b) for b in slow) or "none"
+		if not slow:
+			rows.append({"slow": name, "slow_beta": None, "test_ll": ll})
+		off = N_THETA + len(sources)
+		for k, b in enumerate(slow):
+			for ty in SCORE_TYPES:
+				for c, src in enumerate(slow_sources):
+					rows.append(
+						{
+							"slow": name,
+							"slow_beta": b,
+							"test_ll": ll,
+							"target": type_name(ty),
+							"source": type_name(src),
+							"gamma": float(xs[ty][off + k * len(slow_sources) + c]),
+						}
+					)
+	return pl.DataFrame(rows)

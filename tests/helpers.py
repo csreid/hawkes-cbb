@@ -79,11 +79,14 @@ def synthetic_plays(n_games: int = 6, seed: int = 0, per_game: int = 70) -> Play
 				}
 			)
 			margin += pts if ty % 2 == 0 else -pts
+	teams = rng.permuted(np.tile(np.arange(100, 106), (n_games, 1)), axis=1)[:, :2]
 	games = pl.DataFrame(
 		{
 			"game_id": list(range(n_games)),
 			"duration": [2400.0] * n_games,
 			"n_periods": [2] * n_games,
+			"home_team_id": teams[:, 0].tolist(),
+			"away_team_id": teams[:, 1].tolist(),
 		}
 	)
 	return PlayData(games=games, plays=pl.DataFrame(rows))

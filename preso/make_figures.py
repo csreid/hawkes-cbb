@@ -206,6 +206,102 @@ def hawkes_figure() -> None:
 	)
 
 
+KIND_SHORT = ("score", "miss", "dreb", "oreb", "TO", "steal", "block", "foul")
+
+
+def _diverging(v: float, clip: float) -> str:
+	"""Blue (inhibits) -> light gray -> orange (excites), clipped at +/-clip."""
+	u = max(-1.0, min(1.0, v / clip))
+	mid = np.array([0xEE, 0xEE, 0xEE])
+	pole = np.array([0xF4, 0x72, 0x30] if u > 0 else [0x25, 0x7D, 0xE0])
+	r, g, b = (mid + abs(u) * (pole - mid)).round().astype(int)
+	return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def excitation_matrices() -> list[np.ndarray]:
+	"""[fast alpha, slow gamma (100 s), slow gamma (500 s)], each 16x16 [target, source]."""
+	z = np.load("data/runs/allkinds/z_fast+slow_all.npz")
+	n_x = multitype.N_THETA + N_TYPES + len(SLOW) * N_TYPES
+	mats = [np.zeros((N_TYPES, N_TYPES)) for _ in range(1 + len(SLOW))]
+	for kind in multitype_kinds():
+		for side in (0, 1):
+			x = z[kind][side * n_x : (side + 1) * n_x]
+			i = type_index(kind, side)
+			mats[0][i] = x[multitype.N_THETA : multitype.N_THETA + N_TYPES]
+			g = x[multitype.N_THETA + N_TYPES :].reshape(len(SLOW), N_TYPES)
+			for m in range(len(SLOW)):
+				mats[1 + m][i] = g[m]
+	return mats
+
+
+def multitype_kinds() -> list[str]:
+	return ["score", "miss", "dreb", "oreb", "turnover", "steal", "block", "foul"]
+
+
+def matrix_figure() -> None:
+	mats = excitation_matrices()
+	panels = [
+		("Fast (~7 s)", mats[0], 5.0),
+		("Slow, 100 s", mats[1], 2.5),
+		("Slow, 500 s", mats[2], 1.0),
+	]
+	cell, gap, left, top, pw = 22, 2, 96, 70, 16 * 22
+	sep = 44
+	w = left + 3 * pw + 2 * sep + 10
+	h = top + pw + 70 + 44
+	labels = [f"{'HA'[s]} {k}" for k in KIND_SHORT for s in (0, 1)]
+	out = []
+	for p, (title, mat, clip) in enumerate(panels):
+		x0 = left + p * (pw + sep)
+		out.append(
+			f"<text x='{x0}' y='30' {FONT} font-size='20' font-weight='600' "
+			f"fill='{INK}'>{title}</text>"
+		)
+		for i in range(N_TYPES):
+			for j in range(N_TYPES):
+				v = float(mat[i, j])
+				out.append(
+					f"<rect x='{x0 + j * cell}' y='{top + i * cell}' width='{cell - gap}' "
+					f"height='{cell - gap}' rx='2' fill='{_diverging(v, clip)}'>"
+					f"<title>{labels[j]} → {labels[i]}: {v:+.2f}</title></rect>"
+				)
+		for j, lab in enumerate(labels):  # source labels along the bottom
+			cx, cy = x0 + j * cell + cell / 2, top + pw + 6
+			out.append(
+				f"<text x='{cx:.1f}' y='{cy:.1f}' {FONT} font-size='12' fill='{MUTED}' "
+				f"text-anchor='end' transform='rotate(-60 {cx:.1f} {cy:.1f})'>{lab}</text>"
+			)
+		# color key under each panel
+		ky = top + pw + 70
+		steps = 41
+		for s in range(steps):
+			v = -clip + 2 * clip * s / (steps - 1)
+			out.append(
+				f"<rect x='{x0 + s * pw / steps:.1f}' y='{ky}' width='{pw / steps + 0.5:.1f}' "
+				f"height='12' fill='{_diverging(v, clip)}'/>"
+			)
+		for v, anchor in ((-clip, "start"), (0.0, "middle"), (clip, "end")):
+			out.append(
+				f"<text x='{x0 + (v + clip) / (2 * clip) * pw:.1f}' y='{ky + 32}' {FONT} "
+				f"font-size='14' text-anchor='{anchor}' fill='{MUTED}'>"
+				f"{'≤ ' if v < 0 else '≥ ' if v > 0 else ''}{_fmt(v)}</text>"
+			)
+	for i, lab in enumerate(labels):  # target labels down the left
+		out.append(
+			f"<text x='{left - 8}' y='{top + i * cell + cell / 2 + 4:.1f}' {FONT} "
+			f"font-size='13' text-anchor='end' fill='{MUTED}'>{lab}</text>"
+		)
+	out.append(
+		f"<text x='{left}' y='54' {FONT} font-size='15' fill='{MUTED}'>"
+		"row = play whose rate changes · column = play that just happened · "
+		"blue inhibits, orange excites</text>"
+	)
+	(OUT / "matrices.svg").write_text(
+		svg(w, h, "\n".join(out), "Fitted 16x16 excitation matrices for the fast "
+		    "kernel and the two slow kernels; H/A = home/away play types.")
+	)
+
+
 TITLE_GAME = 401638645  # 2024 national championship, UConn (home) vs Purdue
 DUNK_REMAINING = 1001  # Heide's put-back dunk, 16:41 left in the second half
 
@@ -348,6 +444,7 @@ if __name__ == "__main__":
 	OUT.mkdir(parents=True, exist_ok=True)
 	hawkes_figure()
 	title_game_figure()
+	matrix_figure()
 	kernel_figure()
 	runs_figure()
 	gain_figure()

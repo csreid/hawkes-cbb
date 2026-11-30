@@ -69,8 +69,7 @@
 <ul>
 <li>I’m a Purdue alum</li>
 <li>This is the 2024 national championship game</li>
-<li>Purdue is down 7 after this dunk. Surely, if there is momentum, this
-is the shift?</li>
+<li>Purdue is down 7 after this dunk. Surely, if there is momentum, this is the shift?</li>
 </ul>
 </aside>
 </section>
@@ -81,12 +80,10 @@ is the shift?</li>
 <li><strong>Good performance begets good performance</strong></li>
 </ul>
 <div class="fragment">
-<p><strong>Goal</strong>: devise a model of college basketball that
-explicitly models momentum</p>
+<p><strong>Goal</strong>: devise a model of college basketball that explicitly models momentum</p>
 <aside class="notes">
 <ul>
-<li>If you follow sports, you’ve heard of “momentum”: teams have it, big
-plays gain or lose it, etc. You want to have momentum.</li>
+<li>If you follow sports, you’ve heard of “momentum”: teams have it, big plays gain or lose it, etc. You want to have momentum.</li>
 <li>Announcers love to talk about it</li>
 <li>Athletes will <em>insist</em> that it’s real</li>
 <li>The idea: if you’re playing well, you play better in the future</li>
@@ -96,163 +93,65 @@ plays gain or lose it, etc. You want to have momentum.</li>
 </section>
 <section id="hawkes-processes" class="slide level2">
 <h2>Hawkes processes</h2>
-<p>Hawkes <span class="citation" data-cites="hawkes1971">(<a
-href="#/ref-hawkes1971" role="doc-biblioref">Hawkes 1971</a>)</span>:
-every past event adds a decaying bump.</p>
+<p>Hawkes <span class="citation" data-cites="hawkes1971">(<a href="#/ref-hawkes1971" role="doc-biblioref">Hawkes 1971</a>)</span>: every past event adds a decaying bump.</p>
 <p><span class="math display">\[
 \lambda(t) = \mu + \sum_{t_n &lt; t} \alpha\, e^{-\beta (t - t_n)}
 \]</span></p>
-<p><img data-src="fig/hawkes.svg" style="width:78.0%" /></p>
+<p><img data-src="fig/hawkes.svg" style="width:70.0%" /></p>
+<p><strong>Momentum</strong> <span class="math inline">\(\Leftrightarrow\)</span> <span class="math inline">\(\alpha &gt; 0\)</span>; no momentum <span class="math inline">\(\Leftrightarrow\)</span> a
+plain Poisson process (<span class="math inline">\(\alpha = 0\)</span>).</p>
 <aside class="notes">
-<p>Originally for earthquakes: a quake makes aftershocks more likely.
-Also used for trades, tweets, crime. mu is the background rate; alpha is
-how much each event excites; beta is how fast that fades (1/beta =
-memory). alpha/beta &lt; 1 keeps it from exploding: each event has fewer
-than one “child” on average. Momentum translates directly: does a basket
-raise the rate of more baskets? Poisson is the alpha = 0 null. ~1.5
-min.</p>
-</aside>
-</section>
-<section id="why-hawkes-processes-fits" class="slide level2">
-<h2>Why Hawkes processes fits</h2>
-<ul>
-<li><strong>Momentum = self-excitation.</strong> If a basket makes the
-next basket more likely, <span class="math inline">\(\alpha &gt;
-0\)</span>; no momentum means <span class="math inline">\(\alpha =
-0\)</span>, a plain Poisson process.</li>
-<li><strong>Multivariate:</strong> many event types, each exciting the
-others with its own <span
-class="math inline">\(\alpha_{ij}\)</span></li>
-<li><strong>Fit by maximum likelihood</strong>: the log-likelihood has a
-closed form <span class="math display">\[\textstyle \ell = \sum_n \log
-\lambda(t_n) - \int_0^T \lambda(t)\,dt\]</span></li>
-</ul>
-<aside class="notes">
-<p>The likelihood rewards high intensity where events happened and
-penalizes intensity everywhere else (the compensator integral). ~1
-min.</p>
+<p>Originally for earthquakes: a quake makes aftershocks more likely. Also used for trades, tweets, crime. mu is the background rate; alpha is how much each event excites; beta is how fast that fades
+(1/beta = memory). alpha/beta &lt; 1 keeps it from exploding: each event has fewer than one “child” on average. Momentum translates directly: does a basket raise the rate of more baskets? Poisson is
+the alpha = 0 null. The multivariate version gives every pair of play types its own alpha, and the whole thing is fit by maximum likelihood, so models can be compared on held-out games. ~1.5 min.</p>
 </aside>
 </section>
 <section id="data" class="slide level2">
 <h2>Data</h2>
 <ul>
-<li>Men’s D-I play-by-play from <code>hoopR</code> / ESPN <span
-class="citation" data-cites="hoopR">(<a href="#/ref-hoopR"
-role="doc-biblioref">Gilani et al. 2026</a>)</span>, <strong>2025
+<li>Men’s D-I play-by-play from <code>hoopR</code> / ESPN <span class="citation" data-cites="hoopR">(<a href="#/ref-hoopR" role="doc-biblioref">Gilani et al. 2026</a>)</span>, <strong>2025
 season</strong></li>
 <li><strong>6,012 games</strong>, ~293 plays per game</li>
-<li>16 play types: <strong>8 kinds × home/away</strong>
+<li>16 play types: <strong>8 kinds <span class="math inline">\(\times\)</span> home/away</strong>
 <ul>
-<li>made basket, missed shot, defensive / offensive rebound, turnover,
-steal, block, foul</li>
+<li>made basket, missed shot, defensive / offensive rebound, turnover, steal, block, foul</li>
 </ul></li>
-<li>Game-clock seconds; plays in the same clock second spread out in
-ESPN’s order; free-throw trips merged into one scoring play</li>
+<li>Game-clock seconds; plays in the same clock second spread out in ESPN’s order; free-throw trips merged into one scoring play</li>
 <li>Timeouts kept separately</li>
-<li>80/20 train/test split <strong>by game</strong> (1,246 held-out
-games)</li>
+<li>80/20 train/test split <strong>by game</strong> (1,246 held-out games)</li>
 </ul>
 <aside class="notes">
-<p>Each play gets one of 16 types. Merging FT trips stops one trip from
-looking like a burst of three scores. ~1 min.</p>
+<p>Each play gets one of 16 types. Merging FT trips stops one trip from looking like a burst of three scores. ~1 min.</p>
 </aside>
 </section>
 <section id="model-a-log-link-hawkes-process" class="slide level2">
 <h2>Model: a log-link Hawkes process</h2>
-<p>Every play type <span class="math inline">\(i\)</span> has an
-intensity (expected plays per second):</p>
+<p>Every play type <span class="math inline">\(i\)</span> has an intensity (expected plays per second):</p>
 <p><span class="math display">\[
 \begin{aligned}
-\log \lambda_i(t) = {} &amp; \underbrace{\mu_i(t,
-\text{lead})}_{\text{baseline}}
+\log \lambda_i(t) = {} &amp; \underbrace{\mu_i(t, \text{lead})}_{\text{baseline}}
 + \underbrace{o_k[T] + d_k[O]}_{\text{team ratings}} \\
-&amp; + \underbrace{\textstyle\sum_j \alpha_{ij} S_j(t)}_{\text{fast: }
-\sim 7\,\text{s}}
-+ \underbrace{\textstyle\sum_{j,m} \gamma_{ijm} R_{jm}(t)}_{\text{slow:
-} 100\,\text{s},\ 500\,\text{s}}
+&amp; + \underbrace{\textstyle\sum_j \alpha_{ij} S_j(t)}_{\text{fast: } \sim 7\,\text{s}}
++ \underbrace{\textstyle\sum_{j,m} \gamma_{ijm} R_{jm}(t)}_{\text{slow: } 100\,\text{s},\ 500\,\text{s}}
 \end{aligned}
 \]</span></p>
 <p><span class="math display">\[
-S_j(t) = \sum_{\substack{t_n &lt; t \\ \text{type } j}} e^{-\beta (t -
-t_n)}
+S_j(t) = \sum_{\substack{t_n &lt; t \\ \text{type } j}} e^{-\beta (t - t_n)}
 \qquad
-R_{jm}(t) = \sum_{\substack{t_n &lt; t \\ \text{type } j}} e^{-\beta_m
-(\tau(t) - \tau(t_n))}
+R_{jm}(t) = \sum_{\substack{t_n &lt; t \\ \text{type } j}} e^{-\beta_m (\tau(t) - \tau(t_n))}
 \]</span></p>
-<p><small><span class="math inline">\(\tau\)</span>: the decay clock,
-which jumps ahead at timeouts and halftime</small></p>
+<p><small><span class="math inline">\(\tau\)</span>: the decay clock, which jumps ahead at timeouts and halftime</small></p>
 <aside class="notes">
-<p>Left side: the log of play type i’s rate at time t. Sixteen of these,
-one per play type (e.g. “home team misses a shot”). Everything on the
-right adds on the log scale, so each term multiplies the rate.</p>
-<p>Baseline mu: the rate with no history. A separate level for each
-2-minute chunk of the game (end-of-half fouling and late-game pace look
-nothing like minute 5), plus a smooth function of the current lead
-(teams play differently up 20 than down 20). Leading the game is handled
-here, so it can’t masquerade as momentum.</p>
-<p>Team ratings: o is how often team T does kind-k plays, d is how often
-opponent O lets teams do them. Constant all season, shrunk toward zero.
-This is the ability control: good teams score a lot, and that isn’t
-momentum.</p>
-<p>Fast kernel: S_j is a decaying count of recent type-j plays, with
-about a 7-second memory. alpha_ij says how a type-j play changes the
-rate of type i right afterward: a miss makes a rebound very likely, a
-basket makes another basket by the same team very unlikely. This is the
-mechanics of a possession.</p>
-<p>Slow kernels: the same idea, but R_jm decays over about 100 s and
-about 500 s, so it remembers the last few minutes. gamma is the momentum
-candidate: if your basket raises your scoring rate minutes later, it
-shows up here.</p>
-<p>S_j formula: sum over earlier type-j plays of e^(-beta * time since).
-It jumps by 1 at each play and fades; beta sets the fade speed.</p>
-<p>R_jm differs in two ways. m picks the timescale: beta_1 = 0.01 (~100
-s) and beta_2 = 0.002 (~500 s). And time is measured on the decay clock
-tau, not the game clock: tau runs with the game clock but jumps ahead at
-each stoppage by roughly the real time that passes (about 15 min at
-halftime, 30-60 s for a team timeout, ~2 min for a TV timeout). So a
-timeout really does let momentum cool off. The fast kernel stays on the
-game clock, since it is about possession length.</p>
-</aside>
-</section>
-<section id="model-the-pieces" class="slide level2">
-<h2>Model: the pieces</h2>
+<p>One intensity per play type (16 of them); every term adds on the log scale, so each one multiplies the rate.</p>
 <ul>
-<li>Classic Hawkes <span class="citation" data-cites="hawkes1971">(<a
-href="#/ref-hawkes1971" role="doc-biblioref">Hawkes 1971</a>)</span> is
-additive, so it can’t express <strong>inhibition</strong> (<span
-class="math inline">\(\alpha &lt; 0\)</span> makes <span
-class="math inline">\(\lambda\)</span> go negative). The log link fixes
-that and keeps the fit <strong>convex</strong>.</li>
-<li><strong>Fast</strong> kernel: possession mechanics (a miss sets up a
-rebound, a score hands over the ball)</li>
-<li><strong>Slow</strong> kernels: the momentum candidate. They decay
-<strong>across timeouts</strong> too.</li>
-<li><strong>Ratings:</strong> per play kind, each team gets an
-<em>own</em> rating (how often it does X) and an <em>opponent</em>
-rating (how often it lets opponents do X)</li>
+<li>Baseline mu: rate with no history. A level per 2-minute chunk of the game, plus a smooth function of the lead, so being ahead can’t pose as momentum.</li>
+<li>Ratings: per play kind, each team gets an own rating (how often it does X) and an opponent rating (how often it lets opponents do X). Season-long, shrunk toward zero. This is the ability
+control.</li>
+<li>Fast kernel (S, ~7 s): possession mechanics. A miss sets up a rebound, a score hands over the ball.</li>
+<li>Slow kernels (R, ~100 s and ~500 s): the momentum candidate. Same decaying count, but on a decay clock tau that jumps ahead at timeouts and halftime, so a stoppage lets momentum cool.</li>
+<li>Why a log link: classic Hawkes is additive, so it can’t express inhibition (alpha &lt; 0 would make lambda negative). The log link fixes that and keeps the fit convex.</li>
 </ul>
-<aside class="notes">
-<p>The fast kernel is possession plumbing. Momentum, if it exists,
-should show up in the slow terms <em>after</em> the fast kernel and the
-ratings have had their say. The compensator integral is exact for the
-fast kernel; slow terms are frozen at piece midpoints. ~2 min.</p>
-</aside>
-</section>
-<section id="reading-the-log-likelihood" class="slide level2">
-<h2>Reading the log-likelihood</h2>
-<ul>
-<li>Score = held-out log-likelihood per game (higher is better)</li>
-<li><strong>Only differences mean anything</strong>: the absolute value
-shifts with the time unit</li>
-<li>Models are <strong>nested</strong>: Poisson ⊂ fast ⊂ fast + slow,
-each fit on the same games</li>
-<li>Per scoring play: going from Poisson to Hawkes moves <span
-class="math inline">\(-5.27 \to -4.23\)</span> nats, i.e. about
-<strong>2.8×</strong> more probability density on the moments scores
-actually happened</li>
-</ul>
-<aside class="notes">
-<p>Give people a scale before showing tables. ~1 min.</p>
+<p>Momentum, if it exists, has to show up in the slow terms after the fast kernel and the ratings have had their say. ~1.5 min.</p>
 </aside>
 </section>
 <section id="step-1-model-only-scoring" class="slide level2">
@@ -268,94 +167,43 @@ actually happened</li>
 <tbody>
 <tr class="odd">
 <td>Poisson</td>
-<td style="text-align: right;">−352.2</td>
+<td style="text-align: right;"><span class="math inline">\(-352.2\)</span></td>
 <td style="text-align: right;"></td>
 </tr>
 <tr class="even">
 <td>+ team ratings</td>
-<td style="text-align: right;">−351.7</td>
-<td style="text-align: right;">+0.5</td>
+<td style="text-align: right;"><span class="math inline">\(-351.7\)</span></td>
+<td style="text-align: right;"><span class="math inline">\(+0.5\)</span></td>
 </tr>
 <tr class="odd">
 <td>+ fast kernel (all play types as inputs)</td>
-<td style="text-align: right;">−283.4</td>
-<td style="text-align: right;">+68.3</td>
+<td style="text-align: right;"><span class="math inline">\(-283.4\)</span></td>
+<td style="text-align: right;"><span class="math inline">\(+68.3\)</span></td>
 </tr>
 <tr class="even">
 <td>+ slow kernels (driven by scores)</td>
-<td style="text-align: right;">−282.2</td>
-<td style="text-align: right;"><strong>+1.1</strong></td>
+<td style="text-align: right;"><span class="math inline">\(-282.2\)</span></td>
+<td style="text-align: right;"><span class="math inline">\(\mathbf{+1.1}\)</span></td>
 </tr>
 </tbody>
 </table>
 <div class="fragment">
-<p>Own-score effect at ~500 s: <strong>γ ≈ +0.13</strong>, i.e. about
-<strong>+6%</strong> scoring rate per recent basket, 3–7 minutes
-later.</p>
+<p>Own-score effect at ~500 s: <strong><span class="math inline">\(\gamma \approx +0.13\)</span></strong>, i.e. about <strong>+6%</strong> scoring rate per recent basket, 3–7 minutes later.</p>
 <p><strong>…that looks like momentum?</strong></p>
 <aside class="notes">
-<p>This was the exciting moment. A small but consistent positive effect
-that survived the team ratings (it was +0.17 before them). ~1.5 min.</p>
+<p>Scale first: held-out log-likelihood per game, higher is better, only differences mean anything.</p>
+<p>This was the exciting moment. A small but consistent positive effect that survived the team ratings (it was +0.17 before them). ~1.5 min.</p>
 </aside>
 </div>
 </section>
 <section id="sanity-check-simulate-games" class="slide level2">
 <h2>Sanity check: simulate games</h2>
 <p><img data-src="fig/runs.svg" style="width:80.0%" /></p>
-<p>Real basketball has <strong>fewer</strong> big runs than chance.
-Possession alternation forces the ball back and forth.</p>
+<p>Real basketball has <strong>fewer</strong> big runs than chance. Possession alternation forces the ball back and forth.</p>
 <aside class="notes">
-<p>I fit all 16 play types and simulated 500 games by thinning. The
-Poisson model produces 15-point runs in 38% of games; real games 11%;
-Hawkes 11%. Any momentum effect would be a small bump on strong
-anti-clustering. ~1.5 min.</p>
+<p>I fit all 16 play types and simulated 500 games by thinning. The Poisson model produces 15-point runs in 38% of games; real games 11%; Hawkes 11%. Any momentum effect would be a small bump on
+strong anti-clustering. Points, margins and per-type play counts all match real games within ~10%, and none of 500 simulated games blew up. ~1 min.</p>
 </aside>
-</section>
-<section id="simulated-games-are-plausible" class="slide level2">
-<h2>Simulated games are plausible…</h2>
-<table>
-<thead>
-<tr class="header">
-<th></th>
-<th style="text-align: right;">Real</th>
-<th style="text-align: right;">Hawkes sim</th>
-<th style="text-align: right;">Poisson sim</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Points / game</td>
-<td style="text-align: right;">146</td>
-<td style="text-align: right;">140</td>
-<td style="text-align: right;">144</td>
-</tr>
-<tr class="even">
-<td>Home margin</td>
-<td style="text-align: right;">+7.7</td>
-<td style="text-align: right;">+8.3</td>
-<td style="text-align: right;">+7.7</td>
-</tr>
-<tr class="odd">
-<td>Median gap between scores</td>
-<td style="text-align: right;">28 s</td>
-<td style="text-align: right;">29 s</td>
-<td style="text-align: right;">25 s</td>
-</tr>
-<tr class="even">
-<td>Games with a 15+ point run</td>
-<td style="text-align: right;">11.4%</td>
-<td style="text-align: right;">10.8%</td>
-<td style="text-align: right;">38.4%</td>
-</tr>
-<tr class="odd">
-<td>Exploded games</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">0 / 500</td>
-<td style="text-align: right;"></td>
-</tr>
-</tbody>
-</table>
-<p>All 16 play types: per-game counts within ~10% of real.</p>
 </section>
 <section id="but-the-play-by-play-is-wrong" class="slide level2">
 <h2>…but the play-by-play is wrong</h2>
@@ -384,16 +232,13 @@ anti-clustering. ~1.5 min.</p>
 <li>The model <strong>doesn’t know who has the ball</strong>.</li>
 <li>The scoring-only likelihood also got <strong>free credit</strong>:
 <ul>
-<li>23% of baskets come ~0.3 s after an opponent foul (free throws,
-and-ones)</li>
+<li>23% of baskets come ~0.3 s after an opponent foul (free throws, and-ones)</li>
 <li>13% come ~1 s after the same team’s offensive rebound</li>
 </ul></li>
 </ul>
 <p><strong>Modeling only scoring was too narrow a question.</strong></p>
 <aside class="notes">
-<p>This is the turn in the story. Conditioning on the foul is legitimate
-but it is not prediction. So: model every play type, not just scoring.
-~1.5 min.</p>
+<p>This is the turn in the story. Conditioning on the foul is legitimate but it is not prediction. So: model every play type, not just scoring. ~1.5 min.</p>
 </aside>
 </section>
 <section id="step-2-model-every-play-type" class="slide level2">
@@ -409,47 +254,35 @@ but it is not prediction. So: model every play type, not just scoring.
 <tbody>
 <tr class="odd">
 <td>Poisson</td>
-<td style="text-align: right;">−1665.6</td>
+<td style="text-align: right;"><span class="math inline">\(-1665.6\)</span></td>
 <td style="text-align: right;"></td>
 </tr>
 <tr class="even">
 <td>+ fast kernel</td>
-<td style="text-align: right;">−1300.1</td>
-<td style="text-align: right;">+365.5</td>
+<td style="text-align: right;"><span class="math inline">\(-1300.1\)</span></td>
+<td style="text-align: right;"><span class="math inline">\(+365.5\)</span></td>
 </tr>
 <tr class="odd">
 <td>+ slow kernels driven by scores</td>
-<td style="text-align: right;">−1287.7</td>
-<td style="text-align: right;">+12.4</td>
+<td style="text-align: right;"><span class="math inline">\(-1287.7\)</span></td>
+<td style="text-align: right;"><span class="math inline">\(+12.4\)</span></td>
 </tr>
 <tr class="even">
 <td>+ slow kernels driven by <strong>all</strong> play types</td>
-<td style="text-align: right;">−1237.7</td>
-<td style="text-align: right;"><strong>+50.0</strong></td>
+<td style="text-align: right;"><span class="math inline">\(-1237.7\)</span></td>
+<td style="text-align: right;"><span class="math inline">\(\mathbf{+50.0}\)</span></td>
 </tr>
 </tbody>
 </table>
 <p>No overfitting: train and test track each other for every model.</p>
-<p><strong>+50 nats per game from slow kernels. Huge
-momentum?</strong></p>
+<p>Biggest gains are on <strong>rebounds and misses</strong>, not baskets.</p>
+<p><strong>+50 nats per game from slow kernels. Huge momentum?</strong></p>
 </section>
-<section id="where-the-slow-kernels-help" class="slide level2">
-<h2>Where the slow kernels help</h2>
-<p><img data-src="fig/gains.svg" style="width:72.0%" /></p>
-<p>Biggest gains are <strong>rebounds and misses</strong>, not
-baskets.</p>
-<aside class="notes">
-<p>If this were momentum, you’d expect the gain on made baskets. ~1
-min.</p>
-</aside>
-</section>
-<section id="what-the-slow-kernels-actually-learned"
-class="slide level2">
+<section id="what-the-slow-kernels-actually-learned" class="slide level2">
 <h2>What the slow kernels actually learned</h2>
-<p><strong>Defensive rebound (home):</strong> opponent miss
-<strong>+5.1</strong>, own def. rebound <strong>−5.5</strong>, opponent
-off. rebound <strong>−5.0</strong></p>
-<p>→ a counter of <em>opponent misses not yet rebounded</em></p>
+<p><strong>Defensive rebound (home):</strong> opponent miss <span class="math inline">\(\mathbf{+5.1}\)</span>, own def. rebound <span class="math inline">\(\mathbf{-5.5}\)</span>, opponent off.
+rebound <span class="math inline">\(\mathbf{-5.0}\)</span></p>
+<p><span class="math inline">\(\rightarrow\)</span> a counter of <em>opponent misses not yet rebounded</em></p>
 <p><strong>Home scoring, 100 s kernel:</strong></p>
 <table>
 <thead>
@@ -463,54 +296,46 @@ off. rebound <strong>−5.0</strong></p>
 <tbody>
 <tr class="odd">
 <td>opp. basket</td>
-<td style="text-align: right;">+1.46</td>
+<td style="text-align: right;"><span class="math inline">\(+1.46\)</span></td>
 <td>own basket</td>
-<td style="text-align: right;">−1.29</td>
+<td style="text-align: right;"><span class="math inline">\(-1.29\)</span></td>
 </tr>
 <tr class="even">
 <td>opp. turnover</td>
-<td style="text-align: right;">+1.56</td>
+<td style="text-align: right;"><span class="math inline">\(+1.56\)</span></td>
 <td>own turnover</td>
-<td style="text-align: right;">−1.31</td>
+<td style="text-align: right;"><span class="math inline">\(-1.31\)</span></td>
 </tr>
 <tr class="odd">
 <td>own def. rebound</td>
-<td style="text-align: right;">+0.98</td>
+<td style="text-align: right;"><span class="math inline">\(+0.98\)</span></td>
 <td>opp. def. rebound</td>
-<td style="text-align: right;">−0.82</td>
+<td style="text-align: right;"><span class="math inline">\(-0.82\)</span></td>
 </tr>
 </tbody>
 </table>
-<p>→ a <strong>“who has the ball”</strong> indicator</p>
-<p>The fast kernel fades in ~7 s, so the slow kernels were drafted to
-<strong>rebuild possession</strong>.</p>
+<p><span class="math inline">\(\rightarrow\)</span> a <strong>“who has the ball”</strong> indicator</p>
+<p>The fast kernel fades in ~7 s, so the slow kernels were drafted to <strong>rebuild possession</strong>.</p>
 <aside class="notes">
-<p>The model is reconstructing game state from decaying counters. Big
-likelihood gain, zero momentum content. ~1.5 min.</p>
+<p>The model is reconstructing game state from decaying counters. Big likelihood gain, zero momentum content. ~1.5 min.</p>
 </aside>
 </section>
 <section id="the-momentum-test-basket-vs-turnover" class="slide level2">
 <h2>The momentum test: basket vs turnover</h2>
-<p>Both <strong>end your possession</strong>. They differ only in
-whether you <em>succeeded</em>.</p>
+<p>Both <strong>end your possession</strong>. They differ only in whether you <em>succeeded</em>.</p>
 <p><img data-src="fig/kernels.svg" style="width:92.0%" /></p>
-<p><strong>Identical at every lag.</strong> A basket helps your future
-scoring exactly as much as a turnover does.</p>
+<p><strong>Identical at every lag.</strong> A basket helps your future scoring exactly as much as a turnover does.</p>
 <aside class="notes">
-<p>This is the cleanest contrast the model offers: same possession
-outcome, opposite success. Momentum predicts the blue curve sits above
-the orange one at long lags. It doesn’t: +0.040 vs +0.043 at 400 s. ~1.5
-min.</p>
+<p>This is the cleanest contrast the model offers: same possession outcome, opposite success. Momentum predicts the blue curve sits above the orange one at long lags. It doesn’t: +0.040 vs +0.043 at
+400 s. ~1.5 min.</p>
 </aside>
 </section>
 <section id="back-to-cam-heide" class="slide level2">
 <h2>Back to Cam Heide</h2>
-<p><img data-src="fig/title_game.svg" style="width:92.0%" /> <img
-data-src="fig/final_score.png" style="width:92.0%" /></p>
+<p><img data-src="fig/title_game.svg" style="width:92.0%" /> <img data-src="fig/final_score.png" style="width:92.0%" /></p>
 <aside class="notes">
 <ul>
-<li>The dunk cut it to 7. UConn scored the <strong>next 6</strong>, led
-by 17 eight minutes</li>
+<li>The dunk cut it to 7. UConn scored the <strong>next 6</strong>, led by 17 eight minutes</li>
 <li>Final: UConn by 15</li>
 </ul>
 </aside>
@@ -518,68 +343,34 @@ by 17 eight minutes</li>
 <section id="conclusions" class="slide level2">
 <h2>Conclusions</h2>
 <ul>
-<li>Scoring in college basketball is <strong>anti-clustered</strong>:
-possession alternation dominates.</li>
-<li>After possession mechanics and team ability: <strong>no evidence of
-scoring momentum</strong>. Baskets and turnovers have the same
-downstream effect.</li>
-<li>The apparent momentum (+0.13) in the scoring-only model was really
-<strong>possession counting</strong> in disguise.</li>
-<li>The one long-lag effect: opponent fouls raise your scoring ~200–400
-s later (+0.10). That looks like the <strong>bonus</strong>, not
-momentum.</li>
+<li>Scoring in college basketball is <strong>anti-clustered</strong>: possession alternation dominates.</li>
+<li>After possession mechanics and team ability: <strong>no evidence of scoring momentum</strong>. Baskets and turnovers have the same downstream effect.</li>
+<li>The apparent momentum (+0.13) in the scoring-only model was really <strong>possession counting</strong> in disguise.</li>
+<li>The one long-lag effect: opponent fouls raise your scoring ~200–400 s later (+0.10). That looks like the <strong>bonus</strong>, not momentum.</li>
 </ul>
-<p><strong>Prior confirmed: momentum is (mostly) a story we
-tell.</strong></p>
+<p><strong>Prior confirmed: momentum is (mostly) a story we tell.</strong></p>
 </section>
 <section id="caveats-and-next-steps" class="slide level2">
 <h2>Caveats and next steps</h2>
 <ul>
-<li><strong>No confidence intervals yet:</strong> game-level bootstrap
-on the basket − turnover contrast</li>
-<li><strong>Model possession and the bonus directly</strong>, as
-baseline covariates, so the slow kernels only have momentum left to
-explain</li>
-<li><strong>Defensive momentum:</strong> steal vs defensive rebound
-(both win the ball back)</li>
-<li><strong>Timeouts:</strong> refit without decay across timeouts. Does
-a timeout stop a run?</li>
-<li>One season; season-level ratings don’t capture per-night form</li>
-<li>Sparse or low-rank excitation (L1 / nuclear norm) for the 16×16
-matrices <span class="citation" data-cites="zhou2013">(<a
-href="#/ref-zhou2013" role="doc-biblioref">Zhou, Zha, and Song
-2013</a>)</span></li>
+<li><strong>No confidence intervals yet:</strong> game-level bootstrap on the basket <span class="math inline">\(-\)</span> turnover contrast</li>
+<li><strong>Model possession and the bonus directly</strong>, as baseline covariates, so the slow kernels only have momentum left to explain</li>
 </ul>
 </section>
 <section id="thanks" class="slide level2 unnumbered">
 <h2 class="unnumbered">Thanks</h2>
-<p>Code: <a href="https://github.com/csreid/hawkes-cbb"
-class="uri">https://github.com/csreid/hawkes-cbb</a></p>
+<p>Code: <a href="https://github.com/csreid/hawkes-cbb" class="uri">https://github.com/csreid/hawkes-cbb</a></p>
 </section>
 <section id="references" class="slide level2 unnumbered">
 <h2 class="unnumbered">References</h2>
-<div id="refs" class="references csl-bib-body hanging-indent"
-role="list">
+<div id="refs" class="references csl-bib-body hanging-indent" role="list">
 <div id="ref-hoopR" class="csl-entry" role="listitem">
-Gilani, Saiem, Jason Lee, Billy Fryer, Ross Drucker, and Vladislav
-Shufinskiy. 2026. <em><span class="nocase">hoopR</span>: Access Men’s
-Basketball Play by Play Data</em>. <a
+Gilani, Saiem, Jason Lee, Billy Fryer, Ross Drucker, and Vladislav Shufinskiy. 2026. <em><span class="nocase">hoopR</span>: Access Men’s Basketball Play by Play Data</em>. <a
 href="https://doi.org/10.32614/CRAN.package.hoopR">https://doi.org/10.32614/CRAN.package.hoopR</a>.
 </div>
 <div id="ref-hawkes1971" class="csl-entry" role="listitem">
-Hawkes, Alan G. 1971. <span>“Spectra of Some Self-Exciting and Mutually
-Exciting Point Processes.”</span> <em>Biometrika</em> 58 (1): 83–90. <a
+Hawkes, Alan G. 1971. <span>“Spectra of Some Self-Exciting and Mutually Exciting Point Processes.”</span> <em>Biometrika</em> 58 (1): 83–90. <a
 href="https://doi.org/10.1093/biomet/58.1.83">https://doi.org/10.1093/biomet/58.1.83</a>.
-</div>
-<div id="ref-zhou2013" class="csl-entry" role="listitem">
-Zhou, Ke, Hongyuan Zha, and Le Song. 2013. <span>“Learning Social
-Infectivity in Sparse Low-Rank Networks Using Multi-Dimensional
-<span>H</span>awkes Processes.”</span> In <em>Proceedings of the
-Sixteenth International Conference on Artificial Intelligence and
-Statistics</em>, edited by Carlos M. Carvalho and Pradeep Ravikumar,
-31:641–49. Proceedings of Machine Learning Research. Scottsdale,
-Arizona, USA: PMLR. <a
-href="https://proceedings.mlr.press/v31/zhou13a.html">https://proceedings.mlr.press/v31/zhou13a.html</a>.
 </div>
 </div>
 </section>

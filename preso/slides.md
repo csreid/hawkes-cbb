@@ -1,7 +1,7 @@
 ---
 title: "Is There Momentum in College Basketball?"
 subtitle: "A Hawkes-process approach"
-author: "Cameron Reid — CS 594"
+author: "Cameron Reid --- CS 594"
 bibliography: ../docs/citations.bib
 link-citations: true
 revealjs-url: https://unpkg.com/reveal.js@4.6.1
@@ -51,28 +51,21 @@ $$
 \lambda(t) = \mu + \sum_{t_n < t} \alpha\, e^{-\beta (t - t_n)}
 $$
 
-![](fig/hawkes.svg){width=78%}
+![](fig/hawkes.svg){width=70%}
+
+**Momentum** $\Leftrightarrow$ $\alpha > 0$; no momentum $\Leftrightarrow$ a plain Poisson process ($\alpha = 0$).
 
 ::: notes
-Originally for earthquakes: a quake makes aftershocks more likely. Also used for trades, tweets, crime. mu is the background rate; alpha is how much each event excites; beta is how fast that fades (1/beta = memory). alpha/beta < 1 keeps it from exploding: each event has fewer than one "child" on average. Momentum translates directly: does a basket raise the rate of more baskets? Poisson is the alpha = 0 null. ~1.5 min.
-:::
-
-## Why Hawkes processes fits
-
-- **Momentum = self-excitation.** If a basket makes the next basket more likely, $\alpha > 0$; no momentum means $\alpha = 0$, a plain Poisson process.
-- **Multivariate:** many event types, each exciting the others with its own $\alpha_{ij}$
-- **Fit by maximum likelihood**: the log-likelihood has a closed form $$\textstyle \ell = \sum_n \log \lambda(t_n) - \int_0^T \lambda(t)\,dt$$
-
-::: notes
-The likelihood rewards high intensity where events happened and penalizes
-intensity everywhere else (the compensator integral). ~1 min.
+Originally for earthquakes: a quake makes aftershocks more likely. Also used for trades, tweets, crime. mu is the background rate; alpha is how much each event excites; beta is how fast that fades (1/beta = memory). alpha/beta < 1 keeps it from exploding: each event has fewer than one "child" on average. Momentum translates directly: does a basket raise the rate of more baskets? Poisson is the alpha = 0 null. The multivariate version gives every pair of
+play types its own alpha, and the whole thing is fit by maximum likelihood, so
+models can be compared on held-out games. ~1.5 min.
 :::
 
 ## Data
 
 - Men's D-I play-by-play from `hoopR` / ESPN [@hoopR], **2025 season**
 - **6,012 games**, ~293 plays per game
-- 16 play types: **8 kinds × home/away**
+- 16 play types: **8 kinds $\times$ home/away**
   - made basket, missed shot, defensive / offensive rebound,
     turnover, steal, block, foul
 - Game-clock seconds; plays in the same clock second spread out in ESPN's order;
@@ -107,88 +100,47 @@ $$
 <small>$\tau$: the decay clock, which jumps ahead at timeouts and halftime</small>
 
 ::: notes
-Left side: the log of play type i's rate at time t. Sixteen of these, one per
-play type (e.g. "home team misses a shot"). Everything on the right adds on
-the log scale, so each term multiplies the rate.
+One intensity per play type (16 of them); every term adds on the log scale, so
+each one multiplies the rate.
 
-Baseline mu: the rate with no history. A separate level for each 2-minute
-chunk of the game (end-of-half fouling and late-game pace look nothing like
-minute 5), plus a smooth function of the current lead (teams play differently
-up 20 than down 20). Leading the game is handled here, so it can't masquerade
-as momentum.
+- Baseline mu: rate with no history. A level per 2-minute chunk of the game,
+  plus a smooth function of the lead, so being ahead can't pose as momentum.
+- Ratings: per play kind, each team gets an own rating (how often it does X)
+  and an opponent rating (how often it lets opponents do X). Season-long,
+  shrunk toward zero. This is the ability control.
+- Fast kernel (S, ~7 s): possession mechanics. A miss sets up a rebound, a
+  score hands over the ball.
+- Slow kernels (R, ~100 s and ~500 s): the momentum candidate. Same decaying
+  count, but on a decay clock tau that jumps ahead at timeouts and halftime,
+  so a stoppage lets momentum cool.
+- Why a log link: classic Hawkes is additive, so it can't express inhibition
+  (alpha < 0 would make lambda negative). The log link fixes that and keeps
+  the fit convex.
 
-Team ratings: o is how often team T does kind-k plays, d is how often
-opponent O lets teams do them. Constant all season, shrunk toward zero. This
-is the ability control: good teams score a lot, and that isn't momentum.
-
-Fast kernel: S_j is a decaying count of recent type-j plays, with about a
-7-second memory. alpha_ij says how a type-j play changes the rate of type i
-right afterward: a miss makes a rebound very likely, a basket makes another
-basket by the same team very unlikely. This is the mechanics of a possession.
-
-Slow kernels: the same idea, but R_jm decays over about 100 s and about 500 s,
-so it remembers the last few minutes. gamma is the momentum candidate: if
-your basket raises your scoring rate minutes later, it shows up here.
-
-S_j formula: sum over earlier type-j plays of e^(-beta * time since). It jumps
-by 1 at each play and fades; beta sets the fade speed.
-
-R_jm differs in two ways. m picks the timescale: beta_1 = 0.01 (~100 s) and
-beta_2 = 0.002 (~500 s). And time is measured on the decay clock tau, not the
-game clock: tau runs with the game clock but jumps ahead at each stoppage by
-roughly the real time that passes (about 15 min at halftime, 30-60 s for a team
-timeout, ~2 min for a TV timeout). So a timeout really does let momentum cool
-off. The fast kernel stays on the game clock, since it is about possession
-length.
-:::
-
-## Model: the pieces
-
-- Classic Hawkes [@hawkes1971] is additive, so it can't express **inhibition**
-  ($\alpha < 0$ makes $\lambda$ go negative). The log link fixes that and keeps
-  the fit **convex**.
-- **Fast** kernel: possession mechanics (a miss sets up a rebound, a score hands
-  over the ball)
-- **Slow** kernels: the momentum candidate. They decay **across timeouts** too.
-- **Ratings:** per play kind, each team gets an *own* rating (how often it does X) and an *opponent* rating (how often it lets opponents do X)
-
-::: notes
-The fast kernel is possession plumbing. Momentum, if it exists, should show up
-in the slow terms *after* the fast kernel and the ratings have had their say. The
-compensator integral is exact for the fast kernel; slow terms are frozen at
-piece midpoints. ~2 min.
-:::
-
-## Reading the log-likelihood
-
-- Score = held-out log-likelihood per game (higher is better)
-- **Only differences mean anything**: the absolute value shifts with the time unit
-- Models are **nested**: Poisson ⊂ fast ⊂ fast + slow, each fit on the same games
-- Per scoring play: going from Poisson to Hawkes moves
-  $-5.27 \to -4.23$ nats, i.e. about **2.8×** more probability density on the
-  moments scores actually happened
-
-::: notes
-Give people a scale before showing tables. ~1 min.
+Momentum, if it exists, has to show up in the slow terms after the fast kernel
+and the ratings have had their say. ~1.5 min.
 :::
 
 ## Step 1: model only scoring
 
 | Model (scoring plays only) | Held-out LL / game | Gain |
 |---|---:|---:|
-| Poisson | −352.2 | |
-| + team ratings | −351.7 | +0.5 |
-| + fast kernel (all play types as inputs) | −283.4 | +68.3 |
-| + slow kernels (driven by scores) | −282.2 | **+1.1** |
+| Poisson | $-352.2$ | |
+| + team ratings | $-351.7$ | $+0.5$ |
+| + fast kernel (all play types as inputs) | $-283.4$ | $+68.3$ |
+| + slow kernels (driven by scores) | $-282.2$ | $\mathbf{+1.1}$ |
 
 . . .
 
-Own-score effect at ~500 s: **γ ≈ +0.13**, i.e. about **+6%** scoring rate per
-recent basket, 3–7 minutes later.
+Own-score effect at ~500 s: **$\gamma \approx +0.13$**, i.e. about **+6%** scoring rate per
+recent basket, 3--7 minutes later.
 
-**…that looks like momentum?**
+**...that looks like momentum?**
 
 ::: notes
+Scale first: held-out log-likelihood per game, higher is better, only
+differences mean anything.
+
 This was the exciting moment. A small but consistent positive effect that
 survived the team ratings (it was +0.17 before them). ~1.5 min.
 :::
@@ -203,24 +155,14 @@ the ball back and forth.
 ::: notes
 I fit all 16 play types and simulated 500 games by thinning. The Poisson model
 produces 15-point runs in 38% of games; real games 11%; Hawkes 11%. Any
-momentum effect would be a small bump on strong anti-clustering. ~1.5 min.
+momentum effect would be a small bump on strong anti-clustering. Points,
+margins and per-type play counts all match real games within ~10%, and none
+of 500 simulated games blew up. ~1 min.
 :::
 
-## Simulated games are plausible…
+## ...but the play-by-play is wrong
 
-| | Real | Hawkes sim | Poisson sim |
-|---|---:|---:|---:|
-| Points / game | 146 | 140 | 144 |
-| Home margin | +7.7 | +8.3 | +7.7 |
-| Median gap between scores | 28 s | 29 s | 25 s |
-| Games with a 15+ point run | 11.4% | 10.8% | 38.4% |
-| Exploded games | | 0 / 500 | |
-
-All 16 play types: per-game counts within ~10% of real.
-
-## …but the play-by-play is wrong
-
-| After a missed shot, the next play is… | Real | Sim |
+| After a missed shot, the next play is... | Real | Sim |
 |---|---:|---:|
 | opponent's defensive rebound | 60% | 38% |
 | same team misses again | 0.9% | 8.0% |
@@ -241,41 +183,33 @@ not prediction. So: model every play type, not just scoring. ~1.5 min.
 
 | Model (all 16 play types, with ratings) | Held-out LL / game | Gain |
 |---|---:|---:|
-| Poisson | −1665.6 | |
-| + fast kernel | −1300.1 | +365.5 |
-| + slow kernels driven by scores | −1287.7 | +12.4 |
-| + slow kernels driven by **all** play types | −1237.7 | **+50.0** |
+| Poisson | $-1665.6$ | |
+| + fast kernel | $-1300.1$ | $+365.5$ |
+| + slow kernels driven by scores | $-1287.7$ | $+12.4$ |
+| + slow kernels driven by **all** play types | $-1237.7$ | $\mathbf{+50.0}$ |
 
 No overfitting: train and test track each other for every model.
 
+Biggest gains are on **rebounds and misses**, not baskets.
+
 **+50 nats per game from slow kernels. Huge momentum?**
-
-## Where the slow kernels help
-
-![](fig/gains.svg){width=72%}
-
-Biggest gains are **rebounds and misses**, not baskets.
-
-::: notes
-If this were momentum, you'd expect the gain on made baskets. ~1 min.
-:::
 
 ## What the slow kernels actually learned
 
 **Defensive rebound (home):**
-opponent miss **+5.1**, own def. rebound **−5.5**, opponent off. rebound **−5.0**
+opponent miss $\mathbf{+5.1}$, own def. rebound $\mathbf{-5.5}$, opponent off. rebound $\mathbf{-5.0}$
 
-→ a counter of *opponent misses not yet rebounded*
+$\rightarrow$ a counter of *opponent misses not yet rebounded*
 
 **Home scoring, 100 s kernel:**
 
 | Gains the ball | | Loses the ball | |
 |---|---:|---|---:|
-| opp. basket | +1.46 | own basket | −1.29 |
-| opp. turnover | +1.56 | own turnover | −1.31 |
-| own def. rebound | +0.98 | opp. def. rebound | −0.82 |
+| opp. basket | $+1.46$ | own basket | $-1.29$ |
+| opp. turnover | $+1.56$ | own turnover | $-1.31$ |
+| own def. rebound | $+0.98$ | opp. def. rebound | $-0.82$ |
 
-→ a **"who has the ball"** indicator
+$\rightarrow$ a **"who has the ball"** indicator
 
 The fast kernel fades in ~7 s, so the slow kernels were drafted to **rebuild
 possession**.
@@ -318,22 +252,17 @@ at long lags. It doesn't: +0.040 vs +0.043 at 400 s. ~1.5 min.
   momentum**. Baskets and turnovers have the same downstream effect.
 - The apparent momentum (+0.13) in the scoring-only model was really
   **possession counting** in disguise.
-- The one long-lag effect: opponent fouls raise your scoring ~200–400 s later
+- The one long-lag effect: opponent fouls raise your scoring ~200--400 s later
   (+0.10). That looks like the **bonus**, not momentum.
 
 **Prior confirmed: momentum is (mostly) a story we tell.**
 
 ## Caveats and next steps
 
-- **No confidence intervals yet:** game-level bootstrap on the basket − turnover
+- **No confidence intervals yet:** game-level bootstrap on the basket $-$ turnover
   contrast
 - **Model possession and the bonus directly**, as baseline covariates, so the
   slow kernels only have momentum left to explain
-- **Defensive momentum:** steal vs defensive rebound (both win the ball back)
-- **Timeouts:** refit without decay across timeouts. Does a timeout stop a run?
-- One season; season-level ratings don't capture per-night form
-- Sparse or low-rank excitation (L1 / nuclear norm) for the 16×16 matrices
-  [@zhou2013]
 
 ## Thanks {.unnumbered}
 

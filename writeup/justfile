@@ -1,0 +1,22 @@
+# paper.md's bibliography path (docs/citations.bib) is relative to the repo
+# root, so pandoc runs from there.
+
+# Build paper.pdf
+build:
+    cd .. && pandoc writeup/paper.md --citeproc --resource-path=writeup --lua-filter=writeup/twocolumn.lua -o writeup/paper.pdf
+
+# Rebuild paper.pdf whenever the text, figures, or bibliography change
+watch:
+    watchexec --watch paper.md --watch fig --watch twocolumn.lua --watch ../docs/citations.bib -- just build
+
+# Redraw the paper's figures (fig/*.svg) from the saved runs in data/runs
+figures:
+    uv run python make_figures.py
+
+# Simulate held-out games for the calibration appendix (slow; resumable; args go to the script)
+calibration *args:
+    OPENBLAS_NUM_THREADS=1 uv run python calibration.py {{args}}
+
+# Time-rescaling goodness of fit on the held-out games (about a minute; writes fig/gof.svg)
+gof:
+    uv run python goodness_of_fit.py

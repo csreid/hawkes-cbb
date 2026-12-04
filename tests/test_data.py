@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -34,3 +35,9 @@ def test_default_seasons_env(monkeypatch: pytest.MonkeyPatch) -> None:
 	assert data.default_seasons() == [2023, 2024, 2025]
 	monkeypatch.setenv("HAWKES_CBB_SEASONS", "2020-2021")
 	assert data.default_seasons() == [2020, 2021]
+
+
+def test_current_season() -> None:
+	assert data.current_season(date(2026, 12, 1)) == 2027
+	assert data.current_season(date(2027, 3, 15)) == 2027
+	assert data.current_season(date(2026, 10, 31)) == 2026  # offseason: last season

@@ -1,6 +1,6 @@
 """Team ratings in the baseline of the multi-type model, for every play kind.
 
-For a play kind ``k`` (score, miss, dreb, ...), each team ``T`` gets two
+For a play kind ``k`` (rim, three, miss, dreb, ...), each team ``T`` gets two
 log-rate ratings: ``o_k[T]`` (how often it makes plays of kind ``k``) and
 ``d_k[T]`` (how often it lets the opponent make them). The target of kind ``k``
 for a side with team ``T`` against opponent ``O`` has
@@ -30,12 +30,11 @@ from typing import Any
 
 import numpy as np
 import polars as pl
-from scipy.optimize import minimize
 
 from hawkes_cbb import multitype
 from hawkes_cbb.baseline import FloatArray, IntArray, split_games
 from hawkes_cbb.hawkes import ClockGaps
-from hawkes_cbb.plays import KINDS, N_KINDS, SCORE, PlayData
+from hawkes_cbb.plays import KINDS, N_KINDS, SCORE_TYPES, PlayData
 
 MIN_GAMES = 5
 ALL_KINDS = tuple(range(N_KINDS))
@@ -90,9 +89,10 @@ class Sides:
 		return multitype.N_THETA + self.targets[0].n_alpha
 
 
-def sides(
-	sh: multitype.Shared, games: pl.DataFrame, index: TeamIndex, kind: int = SCORE
-) -> Sides:
+def game_slots(
+	sh: multitype.Shared, games: pl.DataFrame, index: TeamIndex
+) -> tuple[IntArray, IntArray]:
+	"""Home and away rating slot of each of ``sh``'s games."""
 	g = (
 		pl.DataFrame({"game_id": sh.game_ids})
 		.with_columns(pl.col("game_id").cast(games["game_id"].dtype))
@@ -103,6 +103,24 @@ def sides(
 		raise ValueError(msg)
 	home = index.slot(g["home_team_id"].to_numpy().astype(np.int64))
 	away = index.slot(g["away_team_id"].to_numpy().astype(np.int64))
+	return home, away
+
+
+def sides(
+	sh: multitype.Shared, games: pl.DataFrame, index: TeamIndex, kind: int = 0
+) -> Sides:
+	return sides_from_slots(sh, game_slots(sh, games, index), index.n_slots, kind)
+
+
+def sides_from_slots(
+	sh: multitype.Shared,
+	slots: tuple[IntArray, IntArray],
+	n_slots: int,
+	kind: int,
+) -> Sides:
+	"""As :func:`sides`, from :func:`game_slots`; numpy only, so it is safe in a
+	forked worker (polars can deadlock after a fork)."""
+	home, away = slots
 	h, a = multitype.target(sh, 2 * kind), multitype.target(sh, 2 * kind + 1)
 	return Sides(
 		kind=kind,
@@ -111,7 +129,7 @@ def sides(
 		ev_opp=(away[h.ev_game], home[a.ev_game]),
 		seg_team=(home[sh.seg_game], away[sh.seg_game]),
 		seg_opp=(away[sh.seg_game], home[sh.seg_game]),
-		n_slots=index.n_slots,
+		n_slots=n_slots,
 	)
 
 
@@ -156,16 +174,28 @@ def start_point(s: Sides) -> FloatArray:
 	return np.concatenate([*xs, np.zeros(2 * s.n_slots)])
 
 
+def hessian_diag(z: FloatArray, s: Sides, rho: float) -> FloatArray:
+	"""Approximate diagonal of the Hessian of :func:`joint_nll` in ``z``."""
+	xh, xa, o, d = split(z, s)
+	hs, h_o, h_d = [], np.zeros(s.n_slots), np.zeros(s.n_slots)
+	for i, x in enumerate((xh, xa)):
+		off = (
+			o[s.ev_team[i]] + d[s.ev_opp[i]],
+			o[s.seg_team[i]] + d[s.seg_opp[i]],
+		)
+		h, integral = multitype.hessian_diag(x, s.targets[i], off)
+		hs.append(h)
+		h_o += np.bincount(s.seg_team[i], integral, s.n_slots)
+		h_d += np.bincount(s.seg_opp[i], integral, s.n_slots)
+	r = np.concatenate([h_o, h_d]) / s.n_games + 2 * rho
+	return np.concatenate([*hs, r])
+
+
 def fit(s: Sides, rho: float, z0: FloatArray | None = None) -> FloatArray:
-	res = minimize(
-		joint_nll,
-		start_point(s) if z0 is None else z0,
-		args=(s, rho),
-		jac=True,
-		method="L-BFGS-B",
-		options={"maxiter": 2000},
+	z0 = start_point(s) if z0 is None else z0
+	return multitype.preconditioned(
+		lambda z: joint_nll(z, s, rho), z0, hessian_diag(z0, s, rho), maxiter=2000
 	)
-	return np.asarray(res.x, dtype=np.float64)
 
 
 def loglik(z: FloatArray, s: Sides) -> float:
@@ -179,7 +209,7 @@ class Model:
 
 	sources: tuple[int, ...] = ()
 	slow_betas: tuple[float, ...] = ()
-	slow_sources: tuple[int, ...] = field(default=multitype.SCORE_TYPES)
+	slow_sources: tuple[int, ...] = field(default=SCORE_TYPES)
 
 
 def _shared(

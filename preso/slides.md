@@ -196,11 +196,6 @@ Biggest gains are on **rebounds and misses**, not baskets.
 
 ## What the slow kernels actually learned
 
-**Defensive rebound (home):**
-opponent miss $\mathbf{+5.1}$, own def. rebound $\mathbf{-5.5}$, opponent off. rebound $\mathbf{-5.0}$
-
-$\rightarrow$ a counter of *opponent misses not yet rebounded*
-
 **Home scoring, 100 s kernel:**
 
 | Gains the ball | | Loses the ball | |
@@ -246,23 +241,18 @@ at long lags. It doesn't: +0.040 vs +0.043 at 400 s. ~1.5 min.
 
 ## Conclusions
 
-- Scoring in college basketball is **anti-clustered**: possession alternation
-  dominates.
-- After possession mechanics and team ability: **no evidence of scoring
-  momentum**. Baskets and turnovers have the same downstream effect.
-- The apparent momentum (+0.13) in the scoring-only model was really
-  **possession counting** in disguise.
-- The one long-lag effect: opponent fouls raise your scoring ~200--400 s later
-  (+0.10). That looks like the **bonus**, not momentum.
+- Scoring in college basketball is **anti-clustered**: possession alternation dominates.
+- After possession mechanics and team ability: **no evidence of scoring momentum**. Baskets and turnovers have the same downstream effect.
+- The one long-lag effect: opponent fouls raise your scoring ~200--400 s later (+0.10). That looks like the **bonus**, not momentum.
 
-**Prior confirmed: momentum is (mostly) a story we tell.**
+**Momentum is (mostly) a story we tell.**
 
 ## Caveats and next steps
 
-- **No confidence intervals yet:** game-level bootstrap on the basket $-$ turnover
+- **No confidence intervals yet:** game-level bootstrap on the basket/turnover
   contrast
-- **Model possession and the bonus directly**, as baseline covariates, so the
-  slow kernels only have momentum left to explain
+- **Model possession and the bonus directly**, as baseline covariates, so the slow kernels only have momentum left to explain
+	* (bonus is deterministic and easy)
 
 ## Thanks {.unnumbered}
 

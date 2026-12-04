@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
-from hawkes_cbb.plays import N_TYPES, PlayData
+from hawkes_cbb.plays import N_SCORE_TYPES, N_TYPES, PlayData
 from hawkes_cbb.preprocess import Dataset
 
 
@@ -65,7 +65,7 @@ def synthetic_plays(n_games: int = 6, seed: int = 0, per_game: int = 70) -> Play
 		margin = 0
 		for k, tk in enumerate(t):
 			ty = int(rng.integers(N_TYPES))
-			pts = int(rng.integers(1, 4)) if ty < 2 else 0
+			pts = int(rng.integers(1, 4)) if ty < N_SCORE_TYPES else 0
 			rows.append(
 				{
 					"game_id": g,

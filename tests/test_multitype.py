@@ -7,7 +7,7 @@ from scipy.optimize import approx_fprime
 from hawkes_cbb import baseline, multitype
 from hawkes_cbb.baseline import FloatArray
 from hawkes_cbb.hawkes import ClockGaps
-from hawkes_cbb.plays import PlayData
+from hawkes_cbb.plays import N_SCORE_TYPES, PlayData
 from hawkes_cbb.preprocess import Dataset
 from helpers import synthetic_plays
 
@@ -135,10 +135,15 @@ def test_likelihood_matches_numerical_integration() -> None:
 
 
 def test_zero_alpha_recovers_baseline() -> None:
-	data = synthetic_plays(n_games=8, seed=6)
+	raw = synthetic_plays(n_games=8, seed=6)
+	# Fold every score into types 0/1 so target 0 is all of the home scoring.
+	score = pl.col("type") < N_SCORE_TYPES
+	plays = raw.plays.with_columns(
+		pl.when(score).then(pl.col("type") % 2).otherwise(pl.col("type")).alias("type")
+	)
+	data = PlayData(raw.games, plays)
 	sh = multitype.shared_data(data, 0.1, SOURCES)
 	d = multitype.target(sh, 0)
-	plays = data.plays
 	scores = plays.filter(pl.col("type") < 2).with_columns(
 		pl.when(pl.col("type") == 0)
 		.then(pl.lit("home"))

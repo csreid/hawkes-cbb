@@ -28,6 +28,7 @@ every piece.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -57,8 +58,9 @@ from hawkes_cbb.preprocess import (
 N_THETA = N_BINS + 2  # baseline params: time bins, lead, lead^2
 SIDES: tuple[Side, ...] = ("home", "away")
 SERIES_MAX_C = 3.0
-SERIES_TERMS = 28
-SERIES_TOL = 1.0e-14
+SERIES_TERMS = 28  # |c|^K / (K K!) < 1e-17 at |c| = 3
+# Coefficients of Ein*(z) = sum_k z^k / (k k!), highest power first.
+_SERIES_COEF = tuple(1.0 / (k * math.factorial(k)) for k in range(SERIES_TERMS, 0, -1))
 MAX_PIECE_SECONDS = 15.0
 
 
@@ -369,28 +371,38 @@ def _split(x: FloatArray) -> tuple[FloatArray, FloatArray]:
 	return x[:N_THETA], x[N_THETA:]
 
 
+def _ein(z: FloatArray) -> FloatArray:
+	"""``sum_{k>=1} z^k / (k k!)`` by Horner's rule, in place."""
+	acc = np.full_like(z, _SERIES_COEF[0])
+	for a in _SERIES_COEF[1:]:
+		np.multiply(acc, z, out=acc)
+		acc += a
+	acc *= z
+	return acc
+
+
+def _series(c: FloatArray, u: FloatArray) -> FloatArray:
+	"""``F(c, u) = -log u + Ein*(c) - Ein*(c u)``, accurate for ``|c| <= 3``."""
+	f = _ein(c)
+	f -= _ein(c * u)
+	f -= np.log(u)
+	return f
+
+
 def kernel_integral(c: FloatArray, u: FloatArray) -> tuple[FloatArray, FloatArray]:
 	"""``F(c, u) = int_u^1 e^{c x} / x dx`` and ``dF/dc = int_u^1 e^{c x} dx``.
 
 	``u = exp(-beta L)`` is the decay across the segment. Uses the entire-function
 	series for ``|c|`` small and the exponential integral otherwise.
 	"""
-	f = np.empty_like(c)
 	small = np.abs(c) <= SERIES_MAX_C
-	cs, us = c[small], u[small]
-	acc = -np.log(us)
-	ck = np.ones_like(cs)
-	uk = np.ones_like(us)
-	for k in range(1, SERIES_TERMS + 1):
-		ck = ck * cs / k
-		uk = uk * us
-		term = ck * (1.0 - uk) / k
-		acc = acc + term
-		if k >= 3 and (len(term) == 0 or float(np.abs(term).max()) < SERIES_TOL):
-			break
-	f[small] = acc
-	big = ~small
-	f[big] = expi(c[big]) - expi(c[big] * u[big])
+	if small.all():
+		f = _series(c, u)
+	else:
+		f = np.empty_like(c)
+		f[small] = _series(c[small], u[small])
+		big = ~small
+		f[big] = expi(c[big]) - expi(c[big] * u[big])
 
 	safe_c = np.where(np.abs(c) < 1e-8, 1.0, c)
 	df = np.where(

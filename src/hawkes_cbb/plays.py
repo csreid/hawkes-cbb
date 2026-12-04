@@ -3,9 +3,13 @@
 Event types are a play ``kind`` by the side that did it, indexed
 ``kind * 2 + side`` (home = 0, away = 1):
 
-- ``score``: a made shot or a merged free-throw trip (see
-  :func:`hawkes_cbb.preprocess.collapse_free_throws`)
-- ``miss``: a missed field goal or free throw
+- scores, split by shot: ``rim`` (layup or tip), ``dunk``, ``jumper`` (two-point
+  jump shot), ``three``, and ``ft`` (a free-throw trip, merged as in
+  :func:`hawkes_cbb.preprocess.collapse_free_throws`). An and-one free throw
+  joins its shot, so the event keeps the shot's kind with the trip's points.
+- misses, split the same way: ``rim_miss``, ``dunk_miss``, ``jumper_miss``,
+  ``three_miss`` (from ESPN's "missed Three Point ..." text) and ``ft_miss``
+  (one missed free throw; misses are not merged into trips)
 - ``dreb`` / ``oreb``: defensive or offensive rebound, by the rebounding side
 - ``turnover``: by the side that lost the ball; ``steal`` by the side that took it
 - ``block``: by the blocking side; ``foul``: by the fouling side
@@ -35,10 +39,23 @@ from hawkes_cbb.preprocess import (
 	collapse_free_throws,
 )
 
-KINDS = ("score", "miss", "dreb", "oreb", "turnover", "steal", "block", "foul")
+SCORE_KINDS = ("rim", "dunk", "jumper", "three", "ft")
+MISS_KINDS = tuple(f"{k}_miss" for k in SCORE_KINDS)
+KINDS = (
+	*SCORE_KINDS,
+	*MISS_KINDS,
+	"dreb",
+	"oreb",
+	"turnover",
+	"steal",
+	"block",
+	"foul",
+)
 N_KINDS = len(KINDS)
 N_TYPES = 2 * N_KINDS
-SCORE = KINDS.index("score")
+# Score kinds come first, so score types are 0 .. N_SCORE_TYPES - 1.
+N_SCORE_TYPES = 2 * len(SCORE_KINDS)
+SCORE_TYPES = tuple(range(N_SCORE_TYPES))
 FIELD_GOALS = ("JumpShot", "LayUpShot", "DunkShot", "TipShot")
 KIND_OF_PLAY = {
 	"Defensive Rebound": "dreb",
@@ -54,6 +71,10 @@ RAW_TYPES = (*FIELD_GOALS, "MadeFreeThrow", *KIND_OF_PLAY)
 
 def type_index(kind: str, side: int) -> int:
 	return KINDS.index(kind) * 2 + side
+
+
+def is_score(type_: int) -> bool:
+	return type_ < N_SCORE_TYPES
 
 
 def type_name(index: int) -> str:
@@ -79,11 +100,32 @@ def build_plays(
 	trip_window: float = TRIP_WINDOW_SECONDS,
 ) -> pl.DataFrame:
 	"""All typed plays for ``games`` on one tie-broken time axis."""
+	made = pl.col("scoring_play") & (pl.col("score_value") > 0)
+	three = (
+		pl.when(made)
+		.then(pl.col("score_value") >= 3)
+		# ESPN's text says "Three Point" through 2026, "three point" from 2027.
+		.otherwise(pl.col("text").str.contains("(?i)three point"))
+	)
+	shot = (
+		pl.when(
+			(pl.col("type_text") == "MadeFreeThrow")
+			| (made & (pl.col("score_value") == 1))
+		)
+		.then(pl.lit("ft"))
+		.when(three)
+		.then(pl.lit("three"))
+		.when(pl.col("type_text") == "DunkShot")
+		.then(pl.lit("dunk"))
+		.when(pl.col("type_text") == "JumpShot")
+		.then(pl.lit("jumper"))
+		.otherwise(pl.lit("rim"))  # LayUpShot, TipShot
+	)
 	kind = (
-		pl.when(pl.col("scoring_play") & (pl.col("score_value") > 0))
-		.then(pl.lit("score"))
+		pl.when(made)
+		.then(shot)
 		.when(pl.col("type_text").is_in([*FIELD_GOALS, "MadeFreeThrow"]))
-		.then(pl.lit("miss"))
+		.then(pl.concat_str(shot, pl.lit("_miss")))
 		.otherwise(pl.col("type_text").replace_strict(KIND_OF_PLAY, default=None))
 	)
 	side = pl.when(pl.col("team_id") == pl.col("home_team_id")).then(0).otherwise(1)
@@ -103,10 +145,7 @@ def build_plays(
 			pl.col("game_play_number").alias("play"),
 			"period_number",
 			"clock_display_value",
-			pl.when(pl.col("scoring_play") & (pl.col("score_value") > 0))
-			.then(pl.col("score_value"))
-			.otherwise(0)
-			.alias("points"),
+			pl.when(made).then(pl.col("score_value")).otherwise(0).alias("points"),
 			pl.col("home_score"),
 			pl.col("away_score"),
 		)
@@ -122,9 +161,13 @@ def build_plays(
 		(pl.col("home_score") - pl.col("away_score") - signed).alias("margin")
 	)
 
-	scores = ev.filter(pl.col("kind") == "score")
-	merged = collapse_free_throws(scores, trip_window)
-	rest = ev.filter(pl.col("kind") != "score")
+	scoring = pl.col("kind").is_in(SCORE_KINDS)
+	scores = ev.filter(scoring)
+	# A merged trip keeps its first play, and with it the first shot's kind.
+	merged = collapse_free_throws(scores, trip_window).join(
+		scores.select("game_id", "play", "kind"), on=["game_id", "play"]
+	)
+	rest = ev.filter(~scoring)
 	cols = [
 		"game_id",
 		"season",
@@ -138,7 +181,7 @@ def build_plays(
 	]
 	plays = pl.concat(
 		[
-			merged.with_columns(pl.lit("score").alias("kind")).select(cols),
+			merged.select(cols),
 			rest.select(cols),
 		]
 	).sort("game_id", "play")

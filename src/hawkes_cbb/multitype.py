@@ -5,7 +5,7 @@ Target intensity (a scoring type ``i``; the model factorises over targets):
     lambda_i(t) = exp( log mu_i(t, m) + sum_j alpha_ij * S_j(t) )
     S_j(t)      = sum_{t_n of type j, t_n < t} exp(-beta (t - t_n))
 
-``j`` runs over the chosen source types (any subset of the 16 play types in
+``j`` runs over the chosen source types (any subset of the play types in
 :mod:`hawkes_cbb.plays`) and ``mu_i`` is the baseline of
 :mod:`hawkes_cbb.baseline`. This fast timescale carries possession structure
 (who has the ball, how it changed hands) through the *types* of the plays.
@@ -17,12 +17,13 @@ Optional slow timescales add momentum terms on top of that structure:
     + sum_k sum_{j in slow sources} gamma_ijk * R_jk(t)
     R_jk(t) = sum_{t_n of type j, t_n < t} exp(-beta_k (tau(t) - tau(t_n)))
 
-usually with the slow sources just the two score types, so ``gamma`` for a
-side's own scores is the momentum quantity, measured *after* the fast kernel
-has absorbed possession effects. As in :mod:`hawkes_cbb.hawkes`, slow terms
-decay on the decay clock ``tau`` (which jumps at timeouts and between periods
-when ``gaps`` is given) and are frozen at each piece's midpoint, with pieces
-cut at breaks and to at most ``max_piece`` seconds. The fast term stays on the
+usually with the slow sources the score types (each shot kind by side), so
+``gamma`` for a side's own scores is the momentum quantity, measured *after*
+the fast kernel has absorbed possession effects. As in
+:mod:`hawkes_cbb.hawkes`, slow terms decay on the decay clock ``tau`` (which
+jumps at timeouts and between periods when ``gaps`` is given) and are frozen at
+each piece's midpoint, with pieces cut at breaks and to at most ``max_piece``
+seconds. The fast term stays on the
 game clock and exact. The model stays convex in ``(theta, alpha, gamma)``.
 
 Parameters are laid out ``[theta, alpha (fast, per source), gamma (slow,
@@ -31,7 +32,7 @@ k * n_slow_sources + c)]``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -59,11 +60,10 @@ from hawkes_cbb.hawkes import (
 	kernel_integral,
 	split_pieces,
 )
-from hawkes_cbb.plays import N_TYPES, SCORE, PlayData, type_name
+from hawkes_cbb.plays import N_TYPES, SCORE_TYPES, PlayData, type_name
 from hawkes_cbb.preprocess import REGULATION_SECONDS
 
 N_THETA = N_BINS + 2
-SCORE_TYPES = (2 * SCORE, 2 * SCORE + 1)  # home, away
 
 
 @dataclass(frozen=True)
@@ -357,16 +357,53 @@ def start_point(d: Target) -> FloatArray:
 	return x
 
 
-def fit(d: Target, x0: FloatArray | None = None) -> FloatArray:
+def hessian_diag(
+	x: FloatArray, d: Target, offset: Offset | None = None
+) -> tuple[FloatArray, FloatArray]:
+	"""Approximate diagonal of the per-game NLL Hessian in ``x`` (the fast
+	features taken at each piece's start), and the per-piece integrals."""
+	sh = d.shared
+	_, integral, _ = compensator(x, d, offset)
+	h = np.concatenate(
+		[
+			np.bincount(sh.seg_bin, weights=integral, minlength=N_BINS),
+			[integral @ d.seg_lead**2, integral @ d.seg_lead**4],
+			integral @ sh.seg_s**2,
+			integral @ sh.seg_r**2,
+		]
+	)
+	return h / d.n_games, integral
+
+
+def preconditioned(
+	f: Callable[[FloatArray], tuple[float, FloatArray]],
+	x0: FloatArray,
+	h: FloatArray,
+	maxiter: int,
+) -> FloatArray:
+	"""L-BFGS on ``f`` in coordinates scaled by ``sqrt(h)`` (a Hessian
+	diagonal). The slow features are far larger than the fast ones, and
+	without the scaling L-BFGS can take thousands of iterations."""
+	scale = np.sqrt(np.maximum(h, 1e-8))
+
+	def scaled(w: FloatArray) -> tuple[float, FloatArray]:
+		value, grad = f(w / scale)
+		return value, grad / scale
+
 	res = minimize(
-		nll,
-		start_point(d) if x0 is None else x0,
-		args=(d,),
+		scaled,
+		x0 * scale,
 		jac=True,
 		method="L-BFGS-B",
-		options={"maxiter": 500},
+		options={"maxiter": maxiter},
 	)
-	return np.asarray(res.x, dtype=np.float64)
+	return np.asarray(res.x / scale, dtype=np.float64)
+
+
+def fit(d: Target, x0: FloatArray | None = None) -> FloatArray:
+	x0 = start_point(d) if x0 is None else x0
+	h, _ = hessian_diag(x0, d)
+	return preconditioned(lambda x: nll(x, d), x0, h, maxiter=500)
 
 
 def rescaled(x: FloatArray, d: Target) -> FloatArray:
@@ -386,7 +423,7 @@ def evaluate_sources(
 ) -> tuple[pl.DataFrame, dict[str, FloatArray]]:
 	"""Fit each source set on the same split; held-out log-lik per game.
 
-	Returns a table and, per source set, the held-out rescaled intervals (both
+	Returns a table and, per source set, the held-out rescaled intervals (all
 	scoring types together) for :func:`hawkes_cbb.diagnostics.summarize`.
 	"""
 	train_ids, test_ids = split_games(data.games["game_id"], test_frac, seed)
@@ -421,7 +458,7 @@ def evaluate_slow(  # noqa: PLR0913
 	"""Fit the fast model plus each set of slow timescales on one split.
 
 	One row per (slow set, slow timescale, target, slow source) with the slow
-	coefficient ``gamma``; ``test_ll`` (both targets, per game) repeats across
+	coefficient ``gamma``; ``test_ll`` (all score targets, per game) repeats across
 	a set's rows. An empty slow set gives the fast-only reference (one row,
 	null ``slow_beta``).
 	"""

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -23,6 +24,7 @@ REGULAR_SEASON = 2
 POSTSEASON = 3
 
 DEFAULT_SEASONS = (2023, 2024, 2025)
+SEASON_START_MONTH = 11  # first regular-season games are in early November
 
 # Repo root when running from a checkout; override with HAWKES_CBB_DATA.
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
@@ -45,6 +47,15 @@ def default_seasons() -> list[int]:
 	"""Seasons used when none are given; override with HAWKES_CBB_SEASONS."""
 	spec = os.environ.get("HAWKES_CBB_SEASONS")
 	return parse_seasons(spec) if spec else list(DEFAULT_SEASONS)
+
+
+def current_season(today: date | None = None) -> int:
+	"""The season in progress on ``today``, or the last one if it's the offseason.
+
+	hoopR names a season for the year it ends: 2026-27 is ``2027``.
+	"""
+	today = today or date.today()
+	return today.year + 1 if today.month >= SEASON_START_MONTH else today.year
 
 
 def season_path(season: int) -> Path:

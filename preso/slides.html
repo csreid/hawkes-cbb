@@ -280,9 +280,6 @@ strong anti-clustering. Points, margins and per-type play counts all match real 
 </section>
 <section id="what-the-slow-kernels-actually-learned" class="slide level2">
 <h2>What the slow kernels actually learned</h2>
-<p><strong>Defensive rebound (home):</strong> opponent miss <span class="math inline">\(\mathbf{+5.1}\)</span>, own def. rebound <span class="math inline">\(\mathbf{-5.5}\)</span>, opponent off.
-rebound <span class="math inline">\(\mathbf{-5.0}\)</span></p>
-<p><span class="math inline">\(\rightarrow\)</span> a counter of <em>opponent misses not yet rebounded</em></p>
 <p><strong>Home scoring, 100 s kernel:</strong></p>
 <table>
 <thead>
@@ -345,16 +342,18 @@ rebound <span class="math inline">\(\mathbf{-5.0}\)</span></p>
 <ul>
 <li>Scoring in college basketball is <strong>anti-clustered</strong>: possession alternation dominates.</li>
 <li>After possession mechanics and team ability: <strong>no evidence of scoring momentum</strong>. Baskets and turnovers have the same downstream effect.</li>
-<li>The apparent momentum (+0.13) in the scoring-only model was really <strong>possession counting</strong> in disguise.</li>
 <li>The one long-lag effect: opponent fouls raise your scoring ~200–400 s later (+0.10). That looks like the <strong>bonus</strong>, not momentum.</li>
 </ul>
-<p><strong>Prior confirmed: momentum is (mostly) a story we tell.</strong></p>
+<p><strong>Momentum is (mostly) a story we tell.</strong></p>
 </section>
 <section id="caveats-and-next-steps" class="slide level2">
 <h2>Caveats and next steps</h2>
 <ul>
-<li><strong>No confidence intervals yet:</strong> game-level bootstrap on the basket <span class="math inline">\(-\)</span> turnover contrast</li>
-<li><strong>Model possession and the bonus directly</strong>, as baseline covariates, so the slow kernels only have momentum left to explain</li>
+<li><strong>No confidence intervals yet:</strong> game-level bootstrap on the basket/turnover contrast</li>
+<li><strong>Model possession and the bonus directly</strong>, as baseline covariates, so the slow kernels only have momentum left to explain
+<ul>
+<li>(bonus is deterministic and easy)</li>
+</ul></li>
 </ul>
 </section>
 <section id="thanks" class="slide level2 unnumbered">

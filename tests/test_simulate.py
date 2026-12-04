@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import polars as pl
+import pytest
 
 from hawkes_cbb import multitype, simulate
 from hawkes_cbb.baseline import N_BINS
-from hawkes_cbb.plays import N_TYPES, PlayData
+from hawkes_cbb.plays import N_SCORE_TYPES, N_TYPES, SCORE_TYPES, PlayData
 
 SLOW = (0.01,)
-N_PAR = multitype.N_THETA + N_TYPES + 2 * len(SLOW)
+N_PAR = multitype.N_THETA + N_TYPES + N_SCORE_TYPES * len(SLOW)
 
 
 def _truth() -> simulate.GenModel:
-	"""Two scoring types: inhibited by own scores fast, excited by them slowly."""
+	"""Home and away rim scoring: own scores inhibit fast and excite slowly."""
 	x = np.zeros((N_TYPES, N_PAR))
 	x[:, :N_BINS] = -np.inf
 	off = multitype.N_THETA + N_TYPES
@@ -22,7 +25,7 @@ def _truth() -> simulate.GenModel:
 		x[ty, multitype.N_THETA + other] = 0.8  # opponent score, fast
 		x[ty, off + ty] = 0.1  # own score, slow
 	pts = np.array([0.0, 0.1, 0.6, 0.3])
-	return simulate.GenModel(0.1, SLOW, multitype.SCORE_TYPES, x, (pts, pts))
+	return simulate.GenModel(0.1, SLOW, SCORE_TYPES, x, (pts,) * N_SCORE_TYPES)
 
 
 def _as_play_data(sim: pl.DataFrame) -> PlayData:
@@ -91,3 +94,63 @@ def test_explosive_model_is_cut_off_and_flagged() -> None:
 	sim = simulate.simulate(boom, n_games=2, seed=0)
 	assert sim["exploded"].all()
 	assert sim.group_by("game_id").len()["len"].to_numpy().max() <= simulate.MAX_PLAYS
+
+
+def test_save_and_load_round_trip(tmp_path: Path) -> None:
+	m = _truth()
+	m.save(tmp_path / "m.npz")
+	back = simulate.GenModel.load(tmp_path / "m.npz")
+	assert back.beta == m.beta
+	assert back.slow_betas == m.slow_betas
+	assert back.slow_sources == m.slow_sources
+	assert np.array_equal(back.x, m.x)
+	assert all(np.array_equal(a, b) for a, b in zip(back.points, m.points, strict=True))
+
+
+def _slow_exciting() -> simulate.GenModel:
+	"""Rim scores that excite each other on the slow timescale only (stable)."""
+	x = np.zeros((N_TYPES, N_PAR))
+	x[:, :N_BINS] = -np.inf
+	off = multitype.N_THETA + N_TYPES
+	for ty in (0, 1):
+		x[ty, :N_BINS] = -4.0
+		x[ty, off + 0] = x[ty, off + 1] = 0.05  # any rim score, slow
+	pts = np.array([0.0, 0.0, 1.0])
+	return simulate.GenModel(0.1, SLOW, SCORE_TYPES, x, (pts,) * N_SCORE_TYPES)
+
+
+def test_break_decays_slow_terms_by_its_gap() -> None:
+	m = _slow_exciting()
+	breaks = [(np.array([100.0, 200.0]), np.array([50.0, 300.0]))]
+	st = simulate._Games(m, 1, None, breaks)
+	g = np.array([0])
+	st.r[:] = 1.0
+	st.s[:] = 1.0
+	st.t[:] = 150.0  # past the first break only
+	st.apply_breaks(g)
+	assert np.allclose(st.r, np.exp(-SLOW[0] * 50.0))
+	assert np.allclose(st.s, 1.0)  # the fast term stays on the game clock
+	assert st.next_break(g)[0] == 200.0
+	base = st.base(g)
+	c, dk = st.parts(g)
+	w, _, _ = st.window(g, base, c, dk)
+	assert w[0] <= 200.0  # a window never runs past the next break
+
+
+def test_breaks_damp_slow_self_excitation() -> None:
+	m = _slow_exciting()
+	n = 300
+	cuts = np.arange(60.0, 2400.0, 60.0)
+	breaks = [(cuts, np.full(len(cuts), 1e4))] * n  # wipe slow terms each minute
+	free = simulate.simulate(m, n, seed=4)
+	cooled = simulate.simulate(m, n, seed=4, breaks=breaks)
+	assert not free["exploded"].any()
+	assert cooled.height < 0.9 * free.height
+
+
+def test_break_schedules_must_match_games() -> None:
+	m = _slow_exciting()
+	with pytest.raises(ValueError, match="break schedules"):
+		simulate.simulate_batch(
+			m, 3, np.random.default_rng(0), None, [(np.array([]), np.array([]))]
+		)

@@ -11,9 +11,13 @@ A shared pace term is not identifiable separately (it folds into ``o`` and
 ``d``), so two numbers per team per kind are all there is. A kind's ratings
 are shared by its home and away targets, so those two are fit jointly; the
 fit factorises over kinds, which run in parallel. The objective adds a ridge
-penalty ``rho * ||(o, d)||^2`` (per game, like the likelihood) and stays
-convex. With every kind fit, the summed log-likelihood is that of the whole
-play-by-play, not just the scores given the other plays.
+penalty ``rho * ||(o, d)||^2`` (per game, like the likelihood), and optionally
+``kappa * ||gamma||^2`` on the slow excitation coefficients of both targets,
+and stays convex. Without ``kappa`` the slow coefficients are unpenalized, and
+when the slow sources include plays that move together (misses, rebounds,
+blocks) they can grow large and of opposite sign. With every kind fit, the
+summed log-likelihood is that of the whole play-by-play, not just the scores
+given the other plays.
 
 Teams with fewer than ``min_games`` training games (mostly non-D-I opponents),
 and teams never seen in training, share one pooled "other" rating. With no
@@ -142,8 +146,19 @@ def split(z: FloatArray, s: Sides) -> Parts:
 	return z[:n], z[n : 2 * n], z[2 * n : 2 * n + k], z[2 * n + k :]
 
 
-def joint_nll(z: FloatArray, s: Sides, rho: float) -> tuple[float, FloatArray]:
-	"""Per-game NLL of both sides plus ``rho * ||(o, d)||^2``, and its gradient."""
+def slow_mask(s: Sides) -> FloatArray:
+	"""1.0 at the slow coefficients (``gamma``) of both targets in ``z``."""
+	n_f = multitype.N_THETA + s.targets[0].n_fast
+	one = np.zeros(s.n_x)
+	one[n_f:] = 1.0
+	return np.concatenate([one, one, np.zeros(2 * s.n_slots)])
+
+
+def joint_nll(
+	z: FloatArray, s: Sides, rho: float, kappa: float = 0.0
+) -> tuple[float, FloatArray]:
+	"""Per-game NLL of both sides plus ``rho * ||(o, d)||^2`` and
+	``kappa * ||gamma||^2``, and its gradient."""
 	xh, xa, o, d = split(z, s)
 	grad = np.zeros_like(z)
 	g_o, g_d = np.zeros(s.n_slots), np.zeros(s.n_slots)
@@ -166,7 +181,12 @@ def joint_nll(z: FloatArray, s: Sides, rho: float) -> tuple[float, FloatArray]:
 		)
 	r = z[2 * s.n_x :]
 	grad[2 * s.n_x :] = np.concatenate([g_o, g_d]) / s.n_games + 2 * rho * r
-	return total + rho * float(r @ r), grad
+	total += rho * float(r @ r)
+	if kappa:
+		g = z * slow_mask(s)
+		grad += 2 * kappa * g
+		total += kappa * float(g @ g)
+	return total, grad
 
 
 def start_point(s: Sides) -> FloatArray:
@@ -174,7 +194,7 @@ def start_point(s: Sides) -> FloatArray:
 	return np.concatenate([*xs, np.zeros(2 * s.n_slots)])
 
 
-def hessian_diag(z: FloatArray, s: Sides, rho: float) -> FloatArray:
+def hessian_diag(z: FloatArray, s: Sides, rho: float, kappa: float = 0.0) -> FloatArray:
 	"""Approximate diagonal of the Hessian of :func:`joint_nll` in ``z``."""
 	xh, xa, o, d = split(z, s)
 	hs, h_o, h_d = [], np.zeros(s.n_slots), np.zeros(s.n_slots)
@@ -188,13 +208,22 @@ def hessian_diag(z: FloatArray, s: Sides, rho: float) -> FloatArray:
 		h_o += np.bincount(s.seg_team[i], integral, s.n_slots)
 		h_d += np.bincount(s.seg_opp[i], integral, s.n_slots)
 	r = np.concatenate([h_o, h_d]) / s.n_games + 2 * rho
-	return np.concatenate([*hs, r])
+	return np.concatenate([*hs, r]) + 2 * kappa * slow_mask(s)
 
 
-def fit(s: Sides, rho: float, z0: FloatArray | None = None) -> FloatArray:
+def fit(
+	s: Sides,
+	rho: float,
+	z0: FloatArray | None = None,
+	kappa: float = 0.0,
+	maxiter: int = 2000,
+) -> FloatArray:
 	z0 = start_point(s) if z0 is None else z0
 	return multitype.preconditioned(
-		lambda z: joint_nll(z, s, rho), z0, hessian_diag(z0, s, rho), maxiter=2000
+		lambda z: joint_nll(z, s, rho, kappa),
+		z0,
+		hessian_diag(z0, s, rho, kappa),
+		maxiter=maxiter,
 	)
 
 

@@ -138,3 +138,27 @@ def test_parallel_evaluate_matches_serial() -> None:
 	many, _, _ = ratings.evaluate(data, 0.1, models, 0.01, n_jobs=3, **kw)  # type: ignore[arg-type]
 	assert one.height == 3
 	assert np.allclose(one["test_ll"].to_numpy(), many["test_ll"].to_numpy())
+
+
+def test_slow_penalty_value_and_gradient() -> None:
+	s = _sides(synthetic_plays(n_games=6, seed=3), slow_betas=(0.01,))
+	z = _random_z(s, 4)
+	mask = ratings.slow_mask(s)
+	assert mask.sum() == 2 * (s.n_x - multitype.N_THETA - s.targets[0].n_fast) > 0
+	base, g0 = ratings.joint_nll(z, s, 0.05)
+	value, grad = ratings.joint_nll(z, s, 0.05, kappa=0.7)
+	assert np.isclose(value - base, 0.7 * float((z * mask) @ (z * mask)))
+	assert np.allclose(grad - g0, 1.4 * z * mask)
+
+	def f(v: FloatArray) -> float:
+		return ratings.joint_nll(v, s, 0.05, kappa=0.7)[0]
+
+	assert np.allclose(grad, approx_fprime(z, f, 1e-7), rtol=1e-4, atol=1e-6)
+
+
+def test_slow_penalty_shrinks_slow_coefficients() -> None:
+	s = _sides(synthetic_plays(n_games=20, seed=5), slow_betas=(0.01,))
+	mask = ratings.slow_mask(s) > 0
+	free = ratings.fit(s, 0.05)
+	held = ratings.fit(s, 0.05, kappa=10.0)
+	assert np.linalg.norm(held[mask]) < 0.5 * np.linalg.norm(free[mask])

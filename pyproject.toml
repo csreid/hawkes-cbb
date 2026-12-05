@@ -24,6 +24,10 @@ hawkes-cbb = "hawkes_cbb:main"
 jax = [
     "jax>=0.4.30",
 ]
+# jax on NVIDIA GPUs (CUDA 12); the CUDA wheels exist only for Linux
+cuda = [
+    "jax[cuda12]>=0.4.30 ; sys_platform == 'linux'",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14.0"]
